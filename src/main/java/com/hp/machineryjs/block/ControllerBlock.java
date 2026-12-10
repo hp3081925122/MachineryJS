@@ -2,12 +2,15 @@ package com.hp.machineryjs.block;
 
 import com.hp.machineryjs.MachineryRegistries;
 import com.hp.machineryjs.blueprint.MultiblockAssistBuilder;
+import com.hp.machineryjs.blueprint.MultiblockRegistry;
+import com.hp.machineryjs.compat.geckolib.GeckoLibCompat;
 import com.hp.machineryjs.kubejs.builder.ControllerBlockBuilder;
 import com.hp.machineryjs.network.MachineryNetwork;
 import com.hp.machineryjs.port.ControllerSpec;
 import dev.latvian.mods.kubejs.block.custom.BasicKubeBlock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -17,10 +20,12 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
@@ -31,6 +36,8 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -80,6 +87,37 @@ public class ControllerBlock extends BasicKubeBlock implements EntityBlock {
             return state.getValue(FACING);
         }
         return Direction.SOUTH;
+    }
+
+    private boolean isHiddenByFormedGeo(BlockState state) {
+        return state.hasProperty(FORMED)
+                && state.getValue(FORMED)
+                && GeckoLibCompat.isLoaded()
+                && MultiblockRegistry.shouldHideControllerOnForm(BuiltInRegistries.BLOCK.getKey(this));
+    }
+
+    @Override
+    protected RenderShape getRenderShape(BlockState state) {
+        if (isHiddenByFormedGeo(state)) {
+            return RenderShape.ENTITYBLOCK_ANIMATED;
+        }
+        return super.getRenderShape(state);
+    }
+
+    @Override
+    protected VoxelShape getOcclusionShape(BlockState state, BlockGetter level, BlockPos pos) {
+        if (isHiddenByFormedGeo(state)) {
+            return Shapes.empty();
+        }
+        return super.getOcclusionShape(state, level, pos);
+    }
+
+    @Override
+    public float getShadeBrightness(BlockState state, BlockGetter level, BlockPos pos) {
+        if (isHiddenByFormedGeo(state)) {
+            return 1.0F;
+        }
+        return super.getShadeBrightness(state, level, pos);
     }
 
     @Override

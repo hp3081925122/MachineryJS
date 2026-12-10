@@ -1,4 +1,5 @@
 {
+  "block.machineryjs.formed_proxy": "多方块结构",
   "machineryjs.port.role.item_input": "物品输入总线",
   "machineryjs.port.role.item_output": "物品输出总线",
   "machineryjs.port.role.fluid_input": "流体输入仓",

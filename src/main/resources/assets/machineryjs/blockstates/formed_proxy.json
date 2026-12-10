@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "machineryjs:block/formed_proxy"
+    }
+  }
+}

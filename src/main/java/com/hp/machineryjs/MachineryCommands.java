@@ -69,6 +69,9 @@ public final class MachineryCommands {
             if (controller.getDefinition() != null && controller.getDefinition().getRepeatableLayer() != null) {
                 source.sendSuccess(() -> Component.literal("  repeatCount: " + controller.getRepeatCount()), false);
             }
+            if (controller.getProxiedCount() > 0) {
+                source.sendSuccess(() -> Component.literal("  proxiedBlocks: " + controller.getProxiedCount()), false);
+            }
             for (PortRole role : PortRole.values()) {
                 int count = controller.getBoundPortPositions(role).size();
                 if (count > 0) {

@@ -14,7 +14,8 @@ import org.jetbrains.annotations.Nullable;
  * 多方块控制器方块构建器（StartupEvents.registry('block', e => e.create('...', 'machineryjs:controller'))）。
  */
 public class ControllerBlockBuilder extends BlockBuilder {
-    private transient boolean workingBlockState = false;
+    // 默认启用 formed/working 状态，确保成型换贴图与 GeckoLib 整体模型隐藏控制器自身方块开箱即用
+    private transient boolean workingBlockState = true;
     private transient int controllerSlots = 0;
     private transient boolean horizontalFacing = true;
     private transient @Nullable String formedTexture = null;

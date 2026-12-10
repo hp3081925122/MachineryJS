@@ -1,5 +1,7 @@
 package com.hp.machineryjs.blueprint;
 
+import com.hp.machineryjs.MachineryRegistries;
+import com.hp.machineryjs.block.FormedProxyBlockEntity;
 import com.hp.machineryjs.block.PortBlock;
 import com.hp.machineryjs.block.PortBlockEntity;
 import com.hp.machineryjs.port.PortRole;
@@ -104,7 +106,25 @@ public final class MultiblockMatcher {
             }
 
             BlockPos worldPos = controllerPos.offset(offsets.get(i));
-            BlockState state = level.getBlockState(worldPos);
+            BlockState rawState = level.getBlockState(worldPos);
+            BlockState state = rawState;
+
+            // 若该格为代理占位方块，先校验归属当前控制器再解包原方块参与结构匹配，严禁跨控制器窃取代理块
+            if (rawState.is(MachineryRegistries.FORMED_PROXY_BLOCK.get())) {
+                if (level.getBlockEntity(worldPos) instanceof FormedProxyBlockEntity proxy
+                        && controllerPos.equals(proxy.getControllerPos())
+                        && !proxy.getOriginalState().isAir()) {
+                    state = proxy.getOriginalState();
+                } else {
+                    addError(errors, new ValidationError(
+                            ValidationError.Kind.WRONG_BLOCK,
+                            worldPos,
+                            matcher.describe(),
+                            rawState.getBlock().getName()
+                    ));
+                    continue;
+                }
+            }
 
             // 优先检测该位置是否作为允许的弹性仓室放置
             PortRole portRole = matcher.matchesPort(state);

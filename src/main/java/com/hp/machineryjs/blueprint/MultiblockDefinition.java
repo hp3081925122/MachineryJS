@@ -32,6 +32,7 @@ public final class MultiblockDefinition {
     private final @Nullable RepeatableLayerSpec repeatableLayer;
     private final EnergyLossPolicy energyLossPolicy;
     private final @Nullable WorkingSoundSpec workingSound;
+    private final @Nullable FormedModelSpec formedModel;
     private final @Nullable UiDefinition uiDefinition;
     private final MultiblockHooks hooks;
 
@@ -53,6 +54,7 @@ public final class MultiblockDefinition {
             @Nullable RepeatableLayerSpec repeatableLayer,
             @Nullable EnergyLossPolicy energyLossPolicy,
             @Nullable WorkingSoundSpec workingSound,
+            @Nullable FormedModelSpec formedModel,
             @Nullable UiDefinition uiDefinition,
             MultiblockHooks hooks
     ) {
@@ -71,6 +73,7 @@ public final class MultiblockDefinition {
         this.repeatableLayer = repeatableLayer;
         this.energyLossPolicy = energyLossPolicy == null ? EnergyLossPolicy.PAUSE : energyLossPolicy;
         this.workingSound = workingSound;
+        this.formedModel = formedModel;
         this.uiDefinition = uiDefinition;
         this.hooks = hooks == null ? MultiblockHooks.EMPTY : hooks;
 
@@ -219,6 +222,11 @@ public final class MultiblockDefinition {
     @Nullable
     public WorkingSoundSpec getWorkingSound() {
         return workingSound;
+    }
+
+    @Nullable
+    public FormedModelSpec getFormedModel() {
+        return formedModel;
     }
 
     public List<PatternCell> getCellsForRepeat(int repeatCount) {

@@ -36,7 +36,8 @@ public record ClientMultiblockSnapshot(
         int maxRepeat,
         List<CellSnapshot> cells,
         List<PortRuleSnapshot> portRules,
-        @Nullable UiDefinition uiDefinition
+        @Nullable UiDefinition uiDefinition,
+        @Nullable FormedModelSpec formedModel
 ) {
     /**
      * 单个非任意格的客户端展示与核验快照。
@@ -145,7 +146,8 @@ public record ClientMultiblockSnapshot(
             List<CellSnapshot> cells = CellSnapshot.STREAM_CODEC.apply(ByteBufCodecs.list()).decode(buf);
             List<PortRuleSnapshot> rules = PortRuleSnapshot.STREAM_CODEC.apply(ByteBufCodecs.list()).decode(buf);
             UiDefinition ui = ByteBufCodecs.optional(UiDefinition.STREAM_CODEC).decode(buf).orElse(null);
-            return new ClientMultiblockSnapshot(id, ctrlId, name, minX, maxX, minY, maxY, minZ, maxZ, minRepeat, maxRepeat, cells, rules, ui);
+            FormedModelSpec formedModel = ByteBufCodecs.optional(FormedModelSpec.STREAM_CODEC).decode(buf).orElse(null);
+            return new ClientMultiblockSnapshot(id, ctrlId, name, minX, maxX, minY, maxY, minZ, maxZ, minRepeat, maxRepeat, cells, rules, ui, formedModel);
         }
 
         @Override
@@ -164,6 +166,7 @@ public record ClientMultiblockSnapshot(
             CellSnapshot.STREAM_CODEC.apply(ByteBufCodecs.list()).encode(buf, snap.cells());
             PortRuleSnapshot.STREAM_CODEC.apply(ByteBufCodecs.list()).encode(buf, snap.portRules());
             ByteBufCodecs.optional(UiDefinition.STREAM_CODEC).encode(buf, Optional.ofNullable(snap.uiDefinition()));
+            ByteBufCodecs.optional(FormedModelSpec.STREAM_CODEC).encode(buf, Optional.ofNullable(snap.formedModel()));
         }
     };
 
@@ -231,7 +234,8 @@ public record ClientMultiblockSnapshot(
                 minRep, maxRep,
                 List.copyOf(cellSnaps),
                 List.copyOf(ruleSnaps),
-                def.getUiDefinition()
+                def.getUiDefinition(),
+                def.getFormedModel()
         );
     }
 }

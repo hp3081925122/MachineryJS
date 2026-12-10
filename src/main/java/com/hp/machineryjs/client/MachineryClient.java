@@ -4,12 +4,14 @@ import com.hp.machineryjs.MachineryJS;
 import com.hp.machineryjs.MachineryRegistries;
 import com.hp.machineryjs.blueprint.ClientMultiblockSnapshot;
 import com.hp.machineryjs.blueprint.MultiblockRegistry;
+import com.hp.machineryjs.compat.geckolib.GeckoLibCompat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
@@ -29,6 +31,12 @@ public final class MachineryClient {
             event.register(MachineryRegistries.ITEM_PORT_MENU.get(), PortScreens.ItemPortScreen::new);
             event.register(MachineryRegistries.FLUID_PORT_MENU.get(), PortScreens.FluidPortScreen::new);
             event.register(MachineryRegistries.ENERGY_PORT_MENU.get(), PortScreens.EnergyPortScreen::new);
+        }
+
+        @SubscribeEvent
+        public static void onRegisterRenderers(EntityRenderersEvent.RegisterRenderers event) {
+            // 仅在安装了可选软依赖 GeckoLib 时注册控制器整体模型渲染器
+            GeckoLibCompat.registerClientRenderers(event);
         }
 
         @SubscribeEvent

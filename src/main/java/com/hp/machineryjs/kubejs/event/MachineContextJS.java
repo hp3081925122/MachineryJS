@@ -1,6 +1,7 @@
 package com.hp.machineryjs.kubejs.event;
 
 import com.hp.machineryjs.block.ControllerBlockEntity;
+import com.hp.machineryjs.block.FormedProxyBlockEntity;
 import com.hp.machineryjs.blueprint.PatternCell;
 import com.hp.machineryjs.port.PortRole;
 import com.hp.machineryjs.recipe.MultiblockRecipe;
@@ -146,7 +147,7 @@ public final class MachineContextJS {
             }
             TagKey<Block> tagKey = TagKey.create(Registries.BLOCK, tagId);
             for (BlockPos pos : positions) {
-                if (level.isLoaded(pos) && level.getBlockState(pos).is(tagKey)) {
+                if (level.isLoaded(pos) && FormedProxyBlockEntity.getEffectiveState(level, pos).is(tagKey)) {
                     count++;
                 }
             }
@@ -157,7 +158,7 @@ public final class MachineContextJS {
             }
             for (BlockPos pos : positions) {
                 if (level.isLoaded(pos)) {
-                    BlockState st = level.getBlockState(pos);
+                    BlockState st = FormedProxyBlockEntity.getEffectiveState(level, pos);
                     if (BuiltInRegistries.BLOCK.getKey(st.getBlock()).equals(blockId)) {
                         count++;
                     }

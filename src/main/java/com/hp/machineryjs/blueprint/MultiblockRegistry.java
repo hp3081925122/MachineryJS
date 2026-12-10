@@ -100,4 +100,16 @@ public final class MultiblockRegistry {
     public static void addClientSyncListener(Runnable listener) {
         CLIENT_SYNC_LISTENERS.add(listener);
     }
+
+    /**
+     * 判断指定控制器方块在成型后是否应隐藏自身原方块模型（需配置 formedModel 且启用 hideController）。
+     */
+    public static boolean shouldHideControllerOnForm(ResourceLocation controllerBlockId) {
+        ClientMultiblockSnapshot snap = CLIENT_BY_CONTROLLER.get(controllerBlockId);
+        if (snap != null) {
+            return snap.formedModel() != null && snap.formedModel().hideController();
+        }
+        MultiblockDefinition def = SERVER_BY_CONTROLLER.get(controllerBlockId);
+        return def != null && def.getFormedModel() != null && def.getFormedModel().hideController();
+    }
 }

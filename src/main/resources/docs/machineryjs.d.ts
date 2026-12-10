@@ -75,6 +75,19 @@ declare interface MachineryUiBuilder {
   playerInventory(x: number, y: number): this;
 }
 
+declare interface MachineryGeoModelBuilder {
+  geo(geoPath: string): this;
+  texture(texturePath: string): this;
+  animation(animationPath?: string | null): this;
+  idleAnimation(name: string): this;
+  workingAnimation(name: string): this;
+  offset(x: number, y: number, z: number): this;
+  scale(scale: number): this;
+  hideController(hide: boolean): this;
+  autoGlowing(enabled: boolean): this;
+  hideSymbols(symbols: string | string[]): this;
+}
+
 declare interface MachineryMachineBuilder {
   controller(controllerBlockId: string): this;
   controllerSymbol(symbol: string): this;
@@ -91,6 +104,8 @@ declare interface MachineryMachineBuilder {
   repeatableLayer(layerIndex: number, minRepeat: number, maxRepeat: number): this;
   onEnergyLoss(policy: MachineryEnergyLossPolicy): this;
   workingSound(soundId: string, volume?: number, pitch?: number, intervalTicks?: number): this;
+  formedGeoModel(geoPath: string, texturePath: string, animationPath?: string | null): this;
+  formedGeoModel(configurer: (model: MachineryGeoModelBuilder) => void): this;
   ui(configurer: (ui: MachineryUiBuilder) => void): this;
   onForm(hook: (ctx: MachineryMachineContext) => void): this;
   onBreak(hook: (ctx: MachineryMachineContext) => void): this;

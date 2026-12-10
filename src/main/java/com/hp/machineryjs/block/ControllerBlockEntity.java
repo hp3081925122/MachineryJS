@@ -3,6 +3,7 @@ package com.hp.machineryjs.block;
 import com.hp.machineryjs.MachineryJS;
 import com.hp.machineryjs.MachineryRegistries;
 import com.hp.machineryjs.blueprint.EnergyLossPolicy;
+import com.hp.machineryjs.blueprint.FormedModelSpec;
 import com.hp.machineryjs.blueprint.MultiblockDefinition;
 import com.hp.machineryjs.blueprint.MultiblockHooks;
 import com.hp.machineryjs.blueprint.MultiblockMatcher;
@@ -11,6 +12,7 @@ import com.hp.machineryjs.blueprint.MultiblockSpatialIndex;
 import com.hp.machineryjs.blueprint.ValidationError;
 import com.hp.machineryjs.blueprint.ValidationResult;
 import com.hp.machineryjs.blueprint.WorkingSoundSpec;
+import com.hp.machineryjs.compat.geckolib.GeckoLibCompat;
 import com.hp.machineryjs.kubejs.event.MachineContextJS;
 import com.hp.machineryjs.network.MachineryNetwork;
 import com.hp.machineryjs.port.ControllerSpec;
@@ -25,7 +27,11 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -49,9 +55,13 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 多方块控制器方块实体：
@@ -79,10 +89,23 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
     private boolean recipeDirty = true;
     private boolean registeredInIndex = false;
 
+    private static final Set<ResourceLocation> WARNED_MISSING_GECKOLIB = ConcurrentHashMap.newKeySet();
+
     private Map<PortRole, List<BlockPos>> boundPorts = new EnumMap<>(PortRole.class);
     private Map<Character, List<BlockPos>> matchedSymbols = Map.of();
+    private final Set<BlockPos> proxiedPositions = new LinkedHashSet<>();
+    private transient boolean mutatingProxies = false;
     private List<ValidationError> lastErrors = List.of();
     private int repeatCount = 1;
+
+    // 客户端世界内整体渲染同步状态（无需打开 GUI 即可实时驱动 GeckoLib 整体模型与待机/运行动画）
+    private boolean clientFormed = false;
+    private boolean clientWorking = false;
+    private int clientRepeatCount = 1;
+    private transient @Nullable Object clientGeoAdapter;
+    private boolean lastSyncedFormed = false;
+    private boolean lastSyncedWorking = false;
+    private int lastSyncedRepeat = 1;
 
     // 当前正在运行的配方状态
     private @Nullable ResourceLocation activeRecipeId;
@@ -166,6 +189,35 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
         return status == ValidationResult.Status.SUSPENDED;
     }
 
+    public boolean isFormedOrSuspended() {
+        return status == ValidationResult.Status.FORMED || status == ValidationResult.Status.SUSPENDED;
+    }
+
+    public boolean isClientFormed() {
+        return clientFormed;
+    }
+
+    public boolean isClientWorking() {
+        return clientWorking;
+    }
+
+    public int getClientRepeatCount() {
+        return clientRepeatCount;
+    }
+
+    @Nullable
+    public Object getClientGeoAdapter() {
+        return clientGeoAdapter;
+    }
+
+    public void setClientGeoAdapter(@Nullable Object adapter) {
+        this.clientGeoAdapter = adapter;
+    }
+
+    public int getProxiedCount() {
+        return proxiedPositions.size();
+    }
+
     public boolean isWorking() {
         return working;
     }
@@ -221,7 +273,9 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
     }
 
     public void markStructureDirty() {
-        this.structureDirty = true;
+        if (!mutatingProxies) {
+            this.structureDirty = true;
+        }
     }
 
     /**
@@ -250,6 +304,7 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
         this.registeredInIndex = false;
         this.structureDirty = true;
         this.recipeDirty = true;
+        this.lastSyncedFormed = !isFormed();
     }
 
     /**
@@ -289,6 +344,7 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
 
     public void onDestroyed(Level lvl, BlockPos pos) {
         if (!lvl.isClientSide) {
+            restoreAllProxies(lvl, null);
             if (status == ValidationResult.Status.FORMED) {
                 MultiblockDefinition def = getDefinition();
                 if (def != null) {
@@ -306,6 +362,25 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
                 }
             }
         }
+    }
+
+    /**
+     * 当所属多方块中的任意代理占位方块被破坏或炸毁时触发：
+     * 立即将除被破坏格外的其余全部代理块无损还原为原方块，并切换至未成型态。
+     */
+    public void onProxyBroken(BlockPos brokenPos) {
+        if (level == null || level.isClientSide || mutatingProxies) {
+            return;
+        }
+        ValidationResult.Status prevStatus = this.status;
+        restoreAllProxies(level, brokenPos);
+        if (prevStatus == ValidationResult.Status.FORMED) {
+            MultiblockDefinition def = getDefinition();
+            if (def != null) {
+                invokeHookSafe(def.getHooks().onBreak(), new MachineContextJS(this, null, null), "onBreak");
+            }
+        }
+        setUnformedState(List.of());
     }
 
     public static void serverTick(Level level, BlockPos pos, BlockState state, ControllerBlockEntity be) {
@@ -399,6 +474,8 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
             this.lastErrors = List.of();
             this.status = ValidationResult.Status.FORMED;
             this.formedOnce = true;
+            // 若配置了整体 Geo 模型且安装了 GeckoLib，将目标普通方块替换为不可见代理占位方块；否则还原残留代理
+            syncProxiesForFormed(level, def);
             if (newlyFormed || prevRepeat != this.repeatCount) {
                 this.recipeDirty = true;
                 invokeHookSafe(def.getHooks().onForm(), new MachineContextJS(this, null, null), "onForm");
@@ -413,8 +490,125 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
         }
     }
 
+    private void syncProxiesForFormed(Level lvl, MultiblockDefinition def) {
+        if (lvl.isClientSide) {
+            return;
+        }
+        FormedModelSpec modelSpec = def.getFormedModel();
+        if (modelSpec == null) {
+            restoreAllProxies(lvl, null);
+            return;
+        }
+        if (!GeckoLibCompat.isLoaded()) {
+            if (WARNED_MISSING_GECKOLIB.add(def.getId())) {
+                MachineryJS.LOGGER.warn(
+                        "[MachineryJS] Machine '{}' configured formedGeoModel, but GeckoLib is not installed; keeping original blocks visible.",
+                        def.getId()
+                );
+            }
+            restoreAllProxies(lvl, null);
+            return;
+        }
+
+        // 收集所有绑定的仓室位置，代理替换严格跳过仓室与任意带 BlockEntity 的方块
+        Set<BlockPos> portPosSet = new HashSet<>();
+        for (List<BlockPos> list : boundPorts.values()) {
+            portPosSet.addAll(list);
+        }
+
+        Map<BlockPos, Character> desiredTargets = new LinkedHashMap<>();
+        for (Map.Entry<Character, List<BlockPos>> entry : matchedSymbols.entrySet()) {
+            char symbol = entry.getKey();
+            if (!modelSpec.shouldHideSymbol(symbol)) {
+                continue;
+            }
+            for (BlockPos target : entry.getValue()) {
+                if (target.equals(worldPosition) || portPosSet.contains(target) || !lvl.isLoaded(target)) {
+                    continue;
+                }
+                BlockState state = lvl.getBlockState(target);
+                if (state.isAir()) {
+                    continue;
+                }
+                // 已是属于本控制器的代理块直接保留；其他含方块实体的方块（箱子/管道/机器等）绝不替换为代理，防止丢失数据
+                if (state.is(MachineryRegistries.FORMED_PROXY_BLOCK.get())) {
+                    if (lvl.getBlockEntity(target) instanceof FormedProxyBlockEntity proxy
+                            && worldPosition.equals(proxy.getControllerPos())) {
+                        desiredTargets.put(target.immutable(), symbol);
+                    }
+                    continue;
+                }
+                if (state.hasBlockEntity() || lvl.getBlockEntity(target) != null || state.getBlock() instanceof PortBlock) {
+                    continue;
+                }
+                desiredTargets.put(target.immutable(), symbol);
+            }
+        }
+
+        boolean prevGuard = mutatingProxies;
+        mutatingProxies = true;
+        try {
+            // 先还原不再属于目标隐藏集合的旧代理位（适配 /reload 修改 hideSymbols 或叠层数收缩）
+            List<BlockPos> toRestore = new ArrayList<>();
+            for (BlockPos existing : proxiedPositions) {
+                if (!desiredTargets.containsKey(existing)) {
+                    toRestore.add(existing);
+                }
+            }
+            for (BlockPos pos : toRestore) {
+                if (lvl.isLoaded(pos) && lvl.getBlockEntity(pos) instanceof FormedProxyBlockEntity proxy
+                        && worldPosition.equals(proxy.getControllerPos())) {
+                    proxy.restoreSelfInPlace(lvl, pos);
+                }
+                proxiedPositions.remove(pos);
+            }
+
+            // 将新目标方块原地替换为不可见代理占位方块，完整保存原 BlockState
+            BlockState proxyState = MachineryRegistries.FORMED_PROXY_BLOCK.get().defaultBlockState();
+            for (Map.Entry<BlockPos, Character> entry : desiredTargets.entrySet()) {
+                BlockPos pos = entry.getKey();
+                BlockState current = lvl.getBlockState(pos);
+                if (current.is(MachineryRegistries.FORMED_PROXY_BLOCK.get())) {
+                    proxiedPositions.add(pos);
+                    continue;
+                }
+                lvl.setBlock(pos, proxyState, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+                if (lvl.getBlockEntity(pos) instanceof FormedProxyBlockEntity proxy) {
+                    proxy.configure(worldPosition, current, entry.getValue());
+                    proxiedPositions.add(pos);
+                }
+            }
+        } finally {
+            mutatingProxies = prevGuard;
+        }
+    }
+
+    private void restoreAllProxies(Level lvl, @Nullable BlockPos skipPos) {
+        if (lvl.isClientSide || proxiedPositions.isEmpty()) {
+            return;
+        }
+        boolean prevGuard = mutatingProxies;
+        mutatingProxies = true;
+        try {
+            List<BlockPos> snapshot = List.copyOf(proxiedPositions);
+            proxiedPositions.clear();
+            for (BlockPos pos : snapshot) {
+                if (pos.equals(skipPos) || !lvl.isLoaded(pos)) {
+                    continue;
+                }
+                if (lvl.getBlockEntity(pos) instanceof FormedProxyBlockEntity proxy
+                        && worldPosition.equals(proxy.getControllerPos())) {
+                    proxy.restoreSelfInPlace(lvl, pos);
+                }
+            }
+        } finally {
+            mutatingProxies = prevGuard;
+        }
+    }
+
     private void setUnformedState(List<ValidationError> errors) {
         if (level != null) {
+            restoreAllProxies(level, null);
             unbindAllPorts(level);
         }
         this.status = ValidationResult.Status.UNFORMED;
@@ -651,17 +845,26 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
     }
 
     private void updateBlockVisualState(boolean formedFlag, boolean workingFlag) {
-        if (level == null || !spec.workingBlockState()) {
+        if (level == null || level.isClientSide) {
             return;
         }
         BlockState current = getBlockState();
-        if (!current.hasProperty(ControllerBlock.FORMED) || !current.hasProperty(ControllerBlock.WORKING)) {
-            return;
-        }
-        if (current.getValue(ControllerBlock.FORMED) != formedFlag || current.getValue(ControllerBlock.WORKING) != workingFlag) {
-            level.setBlock(worldPosition, current
+        BlockState updated = current;
+        if (spec.workingBlockState()
+                && current.hasProperty(ControllerBlock.FORMED)
+                && current.hasProperty(ControllerBlock.WORKING)
+                && (current.getValue(ControllerBlock.FORMED) != formedFlag
+                || current.getValue(ControllerBlock.WORKING) != workingFlag)) {
+            updated = current
                     .setValue(ControllerBlock.FORMED, formedFlag)
-                    .setValue(ControllerBlock.WORKING, workingFlag), Block.UPDATE_CLIENTS);
+                    .setValue(ControllerBlock.WORKING, workingFlag);
+            level.setBlock(worldPosition, updated, Block.UPDATE_CLIENTS);
+        }
+        if (formedFlag != lastSyncedFormed || workingFlag != lastSyncedWorking || repeatCount != lastSyncedRepeat) {
+            lastSyncedFormed = formedFlag;
+            lastSyncedWorking = workingFlag;
+            lastSyncedRepeat = repeatCount;
+            level.sendBlockUpdated(worldPosition, updated, updated, Block.UPDATE_CLIENTS);
         }
     }
 
@@ -812,6 +1015,14 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
         tag.putInt("RedstoneMode", redstoneMode.ordinal());
         tag.putBoolean("WasFormed", formedOnce || status == ValidationResult.Status.FORMED || status == ValidationResult.Status.SUSPENDED);
         tag.putInt("RepeatCount", repeatCount);
+        if (!proxiedPositions.isEmpty()) {
+            long[] packed = new long[proxiedPositions.size()];
+            int idx = 0;
+            for (BlockPos p : proxiedPositions) {
+                packed[idx++] = p.asLong();
+            }
+            tag.putLongArray("ProxiedPositions", packed);
+        }
         if (activeRecipeId != null) {
             tag.putString("ActiveRecipe", activeRecipeId.toString());
             tag.putInt("Progress", progress);
@@ -839,6 +1050,12 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
             // 区块重新加载前先置于挂起态，待结构周边全部加载完毕后无缝恢复为已成型，不重复触发 onForm
             this.status = ValidationResult.Status.SUSPENDED;
         }
+        proxiedPositions.clear();
+        if (tag.contains("ProxiedPositions")) {
+            for (long packed : tag.getLongArray("ProxiedPositions")) {
+                proxiedPositions.add(BlockPos.of(packed));
+            }
+        }
         if (tag.contains("ActiveRecipe")) {
             this.activeRecipeId = ResourceLocation.tryParse(tag.getString("ActiveRecipe"));
             this.progress = Math.max(0, tag.getInt("Progress"));
@@ -856,6 +1073,40 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
         }
         this.structureDirty = true;
         this.recipeDirty = true;
+    }
+
+    @Override
+    public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+        CompoundTag tag = super.getUpdateTag(registries);
+        tag.putBoolean("ClientFormed", status == ValidationResult.Status.FORMED || status == ValidationResult.Status.SUSPENDED);
+        tag.putBoolean("ClientWorking", working);
+        tag.putInt("ClientRepeat", repeatCount);
+        return tag;
+    }
+
+    @Override
+    public void handleUpdateTag(CompoundTag tag, HolderLookup.Provider registries) {
+        applyClientRenderTag(tag);
+    }
+
+    @Nullable
+    @Override
+    public Packet<ClientGamePacketListener> getUpdatePacket() {
+        return ClientboundBlockEntityDataPacket.create(this);
+    }
+
+    @Override
+    public void onDataPacket(Connection net, ClientboundBlockEntityDataPacket pkt, HolderLookup.Provider registries) {
+        CompoundTag tag = pkt.getTag();
+        if (tag != null) {
+            applyClientRenderTag(tag);
+        }
+    }
+
+    private void applyClientRenderTag(CompoundTag tag) {
+        this.clientFormed = tag.getBoolean("ClientFormed");
+        this.clientWorking = tag.getBoolean("ClientWorking");
+        this.clientRepeatCount = Math.max(1, tag.getInt("ClientRepeat"));
     }
 
     private static CompoundTag serializeMachineData(Map<String, Object> map) {

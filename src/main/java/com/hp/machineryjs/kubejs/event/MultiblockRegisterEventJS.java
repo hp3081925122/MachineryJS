@@ -3,6 +3,7 @@ package com.hp.machineryjs.kubejs.event;
 import com.hp.machineryjs.MachineryJS;
 import com.hp.machineryjs.blueprint.BlockMatcher;
 import com.hp.machineryjs.blueprint.EnergyLossPolicy;
+import com.hp.machineryjs.blueprint.FormedModelSpec;
 import com.hp.machineryjs.blueprint.MultiblockDefinition;
 import com.hp.machineryjs.blueprint.MultiblockHooks;
 import com.hp.machineryjs.blueprint.PatternCell;
@@ -142,6 +143,113 @@ public final class MultiblockRegisterEventJS implements KubeEvent {
     }
 
     /**
+     * 成型整体 GeckoLib 模型流式构建器（用于 .formedGeoModel(m => ...)）。
+     */
+    public static final class GeoModelBuilderJS {
+        private @Nullable ResourceLocation geoModel;
+        private @Nullable ResourceLocation texture;
+        private @Nullable ResourceLocation animation;
+        private String idleAnimation = "idle";
+        private String workingAnimation = "working";
+        private float offsetX = 0.0F;
+        private float offsetY = 0.0F;
+        private float offsetZ = 0.0F;
+        private float scale = 1.0F;
+        private boolean hideController = true;
+        private boolean autoGlowing = false;
+        private final Set<Character> hideSymbols = new LinkedHashSet<>();
+
+        public GeoModelBuilderJS geo(String geoPath) {
+            this.geoModel = FormedModelSpec.parseGeoPath(geoPath);
+            return this;
+        }
+
+        public GeoModelBuilderJS texture(String texturePath) {
+            this.texture = FormedModelSpec.parseTexturePath(texturePath);
+            return this;
+        }
+
+        public GeoModelBuilderJS animation(@Nullable String animationPath) {
+            this.animation = FormedModelSpec.parseAnimationPath(animationPath);
+            return this;
+        }
+
+        public GeoModelBuilderJS idleAnimation(String name) {
+            this.idleAnimation = name == null ? "" : name.trim();
+            return this;
+        }
+
+        public GeoModelBuilderJS workingAnimation(String name) {
+            this.workingAnimation = name == null ? "" : name.trim();
+            return this;
+        }
+
+        public GeoModelBuilderJS offset(double x, double y, double z) {
+            this.offsetX = (float) x;
+            this.offsetY = (float) y;
+            this.offsetZ = (float) z;
+            return this;
+        }
+
+        public GeoModelBuilderJS scale(double scale) {
+            this.scale = (float) scale;
+            return this;
+        }
+
+        public GeoModelBuilderJS hideController(boolean hide) {
+            this.hideController = hide;
+            return this;
+        }
+
+        public GeoModelBuilderJS autoGlowing(boolean enabled) {
+            this.autoGlowing = enabled;
+            return this;
+        }
+
+        public GeoModelBuilderJS hideSymbols(Object symbolOrList) {
+            if (symbolOrList instanceof CharSequence cs) {
+                String s = cs.toString();
+                for (int i = 0; i < s.length(); i++) {
+                    hideSymbols.add(s.charAt(i));
+                }
+            } else if (symbolOrList instanceof Collection<?> col) {
+                for (Object item : col) {
+                    String s = String.valueOf(item);
+                    if (!s.isEmpty()) {
+                        hideSymbols.add(s.charAt(0));
+                    }
+                }
+            } else {
+                throw new IllegalArgumentException("hideSymbols 参数必须是符号字符串或字符数组");
+            }
+            return this;
+        }
+
+        FormedModelSpec build(ResourceLocation machineId) {
+            if (geoModel == null) {
+                throw new IllegalArgumentException("多方块 '" + machineId + "' 的 formedGeoModel 缺少 .geo(...) 模型路径");
+            }
+            if (texture == null) {
+                throw new IllegalArgumentException("多方块 '" + machineId + "' 的 formedGeoModel 缺少 .texture(...) 贴图路径");
+            }
+            return new FormedModelSpec(
+                    geoModel,
+                    texture,
+                    animation,
+                    idleAnimation,
+                    workingAnimation,
+                    offsetX,
+                    offsetY,
+                    offsetZ,
+                    scale,
+                    hideController,
+                    autoGlowing,
+                    hideSymbols
+            );
+        }
+    }
+
+    /**
      * 单台多方块机器流式定义构建器。
      */
     public static final class MachineBuilderJS {
@@ -161,6 +269,7 @@ public final class MultiblockRegisterEventJS implements KubeEvent {
         private int repeatableMax = 1;
         private EnergyLossPolicy energyLossPolicy = EnergyLossPolicy.PAUSE;
         private @Nullable WorkingSoundSpec workingSound;
+        private @Nullable FormedModelSpec formedModel;
         private @Nullable UiBuilderJS uiBuilder;
 
         private @Nullable Consumer<MachineContextJS> onForm;
@@ -346,6 +455,54 @@ public final class MultiblockRegisterEventJS implements KubeEvent {
             return this;
         }
 
+        /**
+         * 配置多方块成型后的整体 GeckoLib 模型（简写：仅指定 .geo.json 与贴图，默认隐藏全部普通结构方块并保留仓室可见）。
+         */
+        public MachineBuilderJS formedGeoModel(String geoPath, String texturePath) {
+            return formedGeoModel(geoPath, texturePath, null);
+        }
+
+        /**
+         * 配置多方块成型后的整体 GeckoLib 模型（简写：指定 .geo.json、贴图与可选 .animation.json）。
+         */
+        public MachineBuilderJS formedGeoModel(String geoPath, String texturePath, @Nullable String animationPath) {
+            this.formedModel = new FormedModelSpec(
+                    FormedModelSpec.parseGeoPath(geoPath),
+                    FormedModelSpec.parseTexturePath(texturePath),
+                    FormedModelSpec.parseAnimationPath(animationPath),
+                    "idle",
+                    "working",
+                    0.0F,
+                    0.0F,
+                    0.0F,
+                    1.0F,
+                    true,
+                    false,
+                    Set.of()
+            );
+            return this;
+        }
+
+        /**
+         * 通过回调精细配置多方块成型后的整体 GeckoLib 模型（偏移、缩放、动画名、指定隐藏符号、自动发光层等）。
+         */
+        public MachineBuilderJS formedGeoModel(Context cx, Object configurer) {
+            GeoModelBuilderJS mb = new GeoModelBuilderJS();
+            if (configurer instanceof Consumer<?> consumer) {
+                @SuppressWarnings("unchecked")
+                Consumer<GeoModelBuilderJS> typed = (Consumer<GeoModelBuilderJS>) consumer;
+                typed.accept(mb);
+            } else if (configurer instanceof Callable) {
+                @SuppressWarnings("unchecked")
+                Consumer<GeoModelBuilderJS> typed = (Consumer<GeoModelBuilderJS>) cx.jsToJava(configurer, TypeInfo.of(Consumer.class));
+                typed.accept(mb);
+            } else {
+                throw new IllegalArgumentException("多方块 '" + id + "' 的 formedGeoModel 参数必须是配置回调或 (geo, texture[, animation]) 字符串");
+            }
+            this.formedModel = mb.build(id);
+            return this;
+        }
+
         public MachineBuilderJS ui(Consumer<UiBuilderJS> configurer) {
             UiBuilderJS builder = new UiBuilderJS();
             configurer.accept(builder);
@@ -518,6 +675,7 @@ public final class MultiblockRegisterEventJS implements KubeEvent {
                     repeatableSpec,
                     energyLossPolicy,
                     workingSound,
+                    formedModel,
                     ui,
                     hooks
             );

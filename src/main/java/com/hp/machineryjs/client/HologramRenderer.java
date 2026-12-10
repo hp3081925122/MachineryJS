@@ -1,5 +1,6 @@
 package com.hp.machineryjs.client;
 
+import com.hp.machineryjs.block.FormedProxyBlockEntity;
 import com.hp.machineryjs.blueprint.ClientMultiblockSnapshot;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -86,7 +87,7 @@ public final class HologramRenderer {
                 if (!level.isLoaded(worldPos)) {
                     continue;
                 }
-                BlockState actual = level.getBlockState(worldPos);
+                BlockState actual = FormedProxyBlockEntity.getEffectiveState(level, worldPos);
                 if (cell.matchesClient(actual)) {
                     continue;
                 }
