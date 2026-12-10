@@ -1,0 +1,171 @@
+// 当前文件配置 1.21.1 NeoForge ModDevGradle 构建与 KubeJS 7 / HPSlib / 可选 JEI & EMI 依赖。
+plugins {
+    id 'java-library'
+    id 'eclipse'
+    id 'idea'
+    id 'maven-publish'
+    id 'net.neoforged.moddev' version '2.0.141'
+}
+
+version = project.mod_version
+group = project.mod_group_id
+
+repositories {
+    mavenLocal()
+    maven { url = 'https://maven.neoforged.net/releases' }
+    maven {
+        name = 'LatvianModder'
+        url = 'https://maven.latvian.dev/releases'
+        content {
+            includeGroup 'dev.latvian.mods'
+            includeGroup 'dev.latvian.apps'
+        }
+    }
+    maven {
+        url = 'https://jitpack.io'
+        content {
+            includeGroup 'com.github.rtyley'
+        }
+    }
+    maven {
+        name = 'JEI'
+        url = 'https://maven.blamejared.com'
+    }
+    maven {
+        name = 'TerraformersMC'
+        url = 'https://maven.terraformersmc.com/releases'
+    }
+    maven {
+        url = 'https://www.cursemaven.com'
+        content {
+            includeGroup 'curse.maven'
+        }
+    }
+}
+
+base {
+    archivesName = "${project.mod_id}-${project.minecraft_version}-neoforge"
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+neoForge {
+    version = project.neo_version
+
+    runs {
+        configureEach {
+            systemProperty 'forge.logging.markers', 'REGISTRIES'
+            logLevel = org.slf4j.event.Level.DEBUG
+        }
+
+        client {
+            client()
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            if (project.hasProperty('selfmcpHidden')) {
+                systemProperty 'selfmcp.window', 'hidden'
+            }
+        }
+
+        server {
+            server()
+            programArgument '--nogui'
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+
+        gameTestServer {
+            type = 'gameTestServer'
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+
+        data {
+            data()
+            programArguments.addAll '--mod', project.mod_id, '--all', '--output', file('src/generated/resources/').getAbsolutePath(), '--existing', file('src/main/resources/').getAbsolutePath()
+        }
+    }
+
+    mods {
+        "${project.mod_id}" {
+            sourceSet(sourceSets.main)
+        }
+    }
+}
+
+sourceSets.main.resources { srcDir 'src/generated/resources' }
+
+configurations {
+    localRuntime
+    runtimeClasspath.extendsFrom localRuntime
+}
+
+dependencies {
+    // KubeJS 7 与 Rhino 脚本引擎（同时启用接口注入以获得 kjs$ 扩展方法）
+    implementation "dev.latvian.mods:kubejs-neoforge:${kubejs_version}"
+    interfaceInjectionData "dev.latvian.mods:kubejs-neoforge:${kubejs_version}"
+    implementation "dev.latvian.mods:rhino:${rhino_version}"
+
+    // 复用 HPSlib 的九宫格面板、中英混排换行、光影兼容 3D 绘制管线与 JEI/EMI 热同步
+    implementation "org.hp.hpslib:hpslib:${hpslib_version}"
+
+    // JEI 与 EMI 为可选软依赖，仅编译期与本地开发运行期注入，不写入 neoforge.mods.toml
+    compileOnly "mezz.jei:jei-${minecraft_version}-neoforge-api:${jei_version}"
+    localRuntime "mezz.jei:jei-${minecraft_version}-neoforge:${jei_version}"
+
+    compileOnly "dev.emi:emi-neoforge:${emi_version}:api"
+    compileOnly "dev.emi:emi-neoforge:${emi_version}"
+
+    // 保留模板内置的辅助开发依赖（Just Enough Characters 为客户端专用模组，runServer 时排除）
+    if (!gradle.startParameter.taskNames.any { it.toLowerCase().contains('server') }) {
+        localRuntime "curse.maven:just-enough-characters-250702:8117474"
+    }
+    localRuntime "curse.maven:jade-324717:8591319"
+}
+
+tasks.withType(ProcessResources).configureEach {
+    def replaceProperties = [
+            minecraft_version       : project.minecraft_version,
+            minecraft_version_range : project.minecraft_version_range,
+            neo_version             : project.neo_version,
+            neo_version_range       : project.neo_version_range,
+            loader_version_range    : project.loader_version_range,
+            kubejs_version_range    : project.kubejs_version_range,
+            hpslib_version_range    : project.hpslib_version_range,
+            mod_id                  : project.mod_id,
+            mod_name                : project.mod_name,
+            mod_license             : project.mod_license,
+            mod_version             : project.mod_version,
+            mod_authors             : project.mod_authors,
+            mod_description         : project.mod_description
+    ]
+    inputs.properties replaceProperties
+
+    filesMatching(['META-INF/neoforge.mods.toml', 'pack.mcmeta']) {
+        expand replaceProperties
+    }
+}
+
+publishing {
+    publications {
+        register('mavenJava', MavenPublication) {
+            from components.java
+        }
+    }
+    repositories {
+        maven {
+            url "file://${project.projectDir}/repo"
+        }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+    options.encoding = 'UTF-8'
+    // 保留方法参数名称，让 ProbeJS 生成的类型提示显示清晰参数名
+    options.compilerArgs.add('-parameters')
+}
+
+idea {
+    module {
+        downloadSources = true
+        downloadJavadoc = true
+    }
+}

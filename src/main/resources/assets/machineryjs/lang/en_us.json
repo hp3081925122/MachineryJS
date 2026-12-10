@@ -1,0 +1,60 @@
+{
+  "machineryjs.port.role.item_input": "Item Input Bus",
+  "machineryjs.port.role.item_output": "Item Output Bus",
+  "machineryjs.port.role.fluid_input": "Fluid Input Hatch",
+  "machineryjs.port.role.fluid_output": "Fluid Output Hatch",
+  "machineryjs.port.role.energy_input": "Energy Input Hatch",
+  "machineryjs.port.role.energy_output": "Energy Output Hatch",
+  "machineryjs.port.auto_on": "Auto: ON",
+  "machineryjs.port.auto_off": "Auto: OFF",
+
+  "machineryjs.matcher.air": "Air",
+  "machineryjs.matcher.any": "Any Block",
+  "machineryjs.matcher.unknown": "Required Block",
+  "machineryjs.matcher.or_more": "%s (+%s more)",
+  "machineryjs.matcher.or_port": "%s or Port",
+
+  "machineryjs.error.missing_block": "(%s,%s,%s) Missing %s",
+  "machineryjs.error.wrong_block": "(%s,%s,%s) Expected %s, found %s",
+  "machineryjs.error.port_too_few": "Too few ports: %s (found %s)",
+  "machineryjs.error.port_too_many": "Too many ports: %s (found %s)",
+  "machineryjs.error.port_occupied": "(%s,%s,%s) %s is bound to another multiblock",
+  "machineryjs.error.chunk_unloaded": "Structure spans unloaded chunks (suspended)",
+
+  "machineryjs.status.formed": "Structure Formed",
+  "machineryjs.status.unformed": "Structure Incomplete",
+  "machineryjs.status.suspended": "Suspended (Unloaded Chunk)",
+  "machineryjs.status.idle": "Idle",
+  "machineryjs.status.working": "Working %s%%",
+  "machineryjs.status.working_parallel": "Working %s%% (x%s)",
+  "machineryjs.status.working_short": "Working",
+  "machineryjs.status.redstone_disabled": "Paused by Redstone",
+  "machineryjs.status.no_energy": "Insufficient Energy",
+  "machineryjs.status.energy_full": "Energy Output Full",
+  "machineryjs.status.output_full": "Output Hatch Full",
+
+  "machineryjs.redstone.mode.0": "Redstone: Ignored",
+  "machineryjs.redstone.mode.1": "Redstone: High",
+  "machineryjs.redstone.mode.2": "Redstone: Low",
+
+  "machineryjs.hologram.show": "Show Structure Preview",
+  "machineryjs.hologram.hide": "Hide Structure Preview",
+  "machineryjs.hologram.layer_all": "All Layers",
+  "machineryjs.hologram.layer_single": "Layer %s / %s",
+
+  "machineryjs.tooltip.fluid_empty": "Empty",
+  "machineryjs.tooltip.progress": "Progress: %s%% (%s / %s ticks)",
+  "machineryjs.tooltip.catalyst": "Not Consumed",
+  "machineryjs.tooltip.chance": "Chance: %s%%",
+
+  "machineryjs.cmd.list_header": "Loaded %s multiblock definition(s):",
+  "machineryjs.cmd.no_controller": "Look at a multiblock controller block",
+  "machineryjs.cmd.no_definition": "This controller has no multiblock definition",
+  "machineryjs.cmd.check_result": "Machine %s status: %s",
+  "machineryjs.cmd.built": "Placed %s block(s), status: %s",
+
+  "jei.category.machineryjs.multiblock_structure": "Multiblock Structure",
+  "jei.category.machineryjs.process": "Multiblock Processing",
+  "emi.category.machineryjs.multiblock_structure": "Multiblock Structure",
+  "emi.category.machineryjs.process": "Multiblock Processing"
+}

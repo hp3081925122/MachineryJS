@@ -1,0 +1,454 @@
+package com.hp.machineryjs.kubejs.event;
+
+import com.hp.machineryjs.MachineryJS;
+import com.hp.machineryjs.blueprint.BlockMatcher;
+import com.hp.machineryjs.blueprint.MultiblockDefinition;
+import com.hp.machineryjs.blueprint.MultiblockHooks;
+import com.hp.machineryjs.blueprint.PatternCell;
+import com.hp.machineryjs.blueprint.PortConstraint;
+import com.hp.machineryjs.port.MachineryBlockRegistry;
+import com.hp.machineryjs.port.PortRole;
+import com.hp.machineryjs.ui.UiDefinition;
+import dev.latvian.mods.kubejs.event.KubeEvent;
+import dev.latvian.mods.rhino.Callable;
+import dev.latvian.mods.rhino.Context;
+import dev.latvian.mods.rhino.type.TypeInfo;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.block.state.BlockState;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
+
+/**
+ * 多方块机器定义注册事件（server_scripts: MachineryEvents.multiblock），支持 /reload 热重载与明确报错诊断。
+ */
+public final class MultiblockRegisterEventJS implements KubeEvent {
+    private final List<MachineBuilderJS> builders = new ArrayList<>();
+
+    public MachineBuilderJS create(String machineId) {
+        ResourceLocation id = ResourceLocation.tryParse(machineId);
+        if (id == null) {
+            throw new IllegalArgumentException("无效的多方块机器 ID：" + machineId);
+        }
+        MachineBuilderJS builder = new MachineBuilderJS(id);
+        builders.add(builder);
+        return builder;
+    }
+
+    public List<MultiblockDefinition> buildAll() {
+        List<MultiblockDefinition> result = new ArrayList<>(builders.size());
+        for (MachineBuilderJS builder : builders) {
+            try {
+                result.add(builder.build());
+            } catch (Exception ex) {
+                MachineryJS.LOGGER.error("[MachineryJS] Failed to build multiblock definition '{}': {}", builder.id, ex.getMessage());
+                throw ex;
+            }
+        }
+        return result;
+    }
+
+    /**
+     * 单格符号匹配规则流式构建器。
+     */
+    public static final class KeyBuilderJS {
+        private final BlockMatcher.Builder delegate = BlockMatcher.builder();
+
+        public KeyBuilderJS block(String blockSpec) {
+            delegate.block(blockSpec);
+            return this;
+        }
+
+        public KeyBuilderJS tag(String tagId) {
+            delegate.tag(tagId);
+            return this;
+        }
+
+        public KeyBuilderJS property(String name, String value) {
+            delegate.property(name, value);
+            return this;
+        }
+
+        public KeyBuilderJS air() {
+            delegate.air();
+            return this;
+        }
+
+        public KeyBuilderJS any() {
+            delegate.any();
+            return this;
+        }
+
+        public KeyBuilderJS allowPort(String roleName) {
+            delegate.allowPort(PortRole.parseOrThrow(roleName));
+            return this;
+        }
+
+        public KeyBuilderJS allowPorts(Object roleListOrSingle) {
+            if (roleListOrSingle instanceof CharSequence cs) {
+                delegate.allowPort(PortRole.parseOrThrow(cs.toString()));
+            } else if (roleListOrSingle instanceof Collection<?> col) {
+                List<PortRole> roles = new ArrayList<>(col.size());
+                for (Object item : col) {
+                    roles.add(PortRole.parseOrThrow(String.valueOf(item)));
+                }
+                delegate.allowPorts(roles);
+            } else {
+                throw new IllegalArgumentException("allowPorts 参数必须是仓室角色字符串或字符串数组");
+            }
+            return this;
+        }
+
+        public KeyBuilderJS allowPortTiers(Object tiers) {
+            if (tiers instanceof CharSequence cs) {
+                delegate.allowPortTiers(List.of(cs.toString()));
+            } else if (tiers instanceof Collection<?> col) {
+                List<String> list = new ArrayList<>(col.size());
+                for (Object item : col) {
+                    list.add(String.valueOf(item));
+                }
+                delegate.allowPortTiers(list);
+            }
+            return this;
+        }
+
+        public KeyBuilderJS predicate(Predicate<BlockState> predicate, @Nullable String description) {
+            delegate.predicate(predicate, description);
+            return this;
+        }
+
+        public KeyBuilderJS description(String description) {
+            delegate.description(description);
+            return this;
+        }
+
+        BlockMatcher build() {
+            return delegate.build();
+        }
+    }
+
+    /**
+     * 单台多方块机器流式定义构建器。
+     */
+    public static final class MachineBuilderJS {
+        private final ResourceLocation id;
+        private ResourceLocation controllerId;
+        private @Nullable Component displayName;
+        private char controllerSymbol = '@';
+        private final List<List<String>> layers = new ArrayList<>();
+        private final Map<Character, BlockMatcher> symbolMap = new LinkedHashMap<>();
+        private final Map<PortRole, PortConstraint> portConstraints = new EnumMap<>(PortRole.class);
+        private boolean allowSharedPorts = false;
+        private int workingTickInterval = 10;
+        private int fallbackCheckInterval = 100;
+        private int baseParallel = 1;
+        private @Nullable UiBuilderJS uiBuilder;
+
+        private @Nullable Consumer<MachineContextJS> onForm;
+        private @Nullable Consumer<MachineContextJS> onBreak;
+        private @Nullable Consumer<MachineContextJS> beforeRecipe;
+        private @Nullable BiFunction<MachineContextJS, Integer, Number> modifyDuration;
+        private @Nullable BiFunction<MachineContextJS, Integer, Number> modifyParallel;
+        private @Nullable BiFunction<MachineContextJS, Integer, Number> modifyEnergy;
+        private @Nullable Consumer<MachineContextJS> onWorkingTick;
+        private @Nullable Consumer<MachineContextJS> onFinish;
+
+        MachineBuilderJS(ResourceLocation id) {
+            this.id = id;
+            this.controllerId = id;
+        }
+
+        public MachineBuilderJS controller(String controllerBlockId) {
+            ResourceLocation parsed = ResourceLocation.tryParse(controllerBlockId);
+            if (parsed == null) {
+                throw new IllegalArgumentException("多方块 '" + id + "' 的控制器 ID 无效：" + controllerBlockId);
+            }
+            this.controllerId = parsed;
+            return this;
+        }
+
+        public MachineBuilderJS controllerSymbol(String symbol) {
+            if (symbol == null || symbol.length() != 1) {
+                throw new IllegalArgumentException("控制器符号必须为单个字符：" + symbol);
+            }
+            this.controllerSymbol = symbol.charAt(0);
+            return this;
+        }
+
+        public MachineBuilderJS displayName(Component name) {
+            this.displayName = name;
+            return this;
+        }
+
+        public MachineBuilderJS pattern(List<List<String>> layersInput) {
+            this.layers.clear();
+            if (layersInput == null || layersInput.isEmpty()) {
+                throw new IllegalArgumentException("多方块 '" + id + "' 的 pattern 不能为空");
+            }
+            for (List<String> layer : layersInput) {
+                if (layer == null || layer.isEmpty()) {
+                    throw new IllegalArgumentException("多方块 '" + id + "' 存在空图层");
+                }
+                this.layers.add(List.copyOf(layer));
+            }
+            return this;
+        }
+
+        public MachineBuilderJS aisle(String... rows) {
+            if (rows == null || rows.length == 0) {
+                throw new IllegalArgumentException("aisle 图层行不能为空");
+            }
+            this.layers.add(List.of(rows));
+            return this;
+        }
+
+        public MachineBuilderJS where(Context cx, String symbol, Object matcherOrConfigurer) {
+            char ch = validateWhereSymbol(symbol);
+            if (matcherOrConfigurer instanceof CharSequence cs) {
+                symbolMap.put(ch, BlockMatcher.fromString(cs.toString()));
+            } else if (matcherOrConfigurer instanceof Consumer<?> consumer) {
+                KeyBuilderJS kb = new KeyBuilderJS();
+                @SuppressWarnings("unchecked")
+                Consumer<KeyBuilderJS> typed = (Consumer<KeyBuilderJS>) consumer;
+                typed.accept(kb);
+                symbolMap.put(ch, kb.build());
+            } else if (matcherOrConfigurer instanceof Callable) {
+                // Rhino 对 Object 形参不会自动将 JS 箭头函数适配为 Consumer，这里显式通过 Context 转换
+                @SuppressWarnings("unchecked")
+                Consumer<KeyBuilderJS> typed = (Consumer<KeyBuilderJS>) cx.jsToJava(matcherOrConfigurer, TypeInfo.of(Consumer.class));
+                KeyBuilderJS kb = new KeyBuilderJS();
+                typed.accept(kb);
+                symbolMap.put(ch, kb.build());
+            } else {
+                throw new IllegalArgumentException("多方块 '" + id + "' 符号 '" + ch + "' 的匹配规则必须是字符串或配置回调函数");
+            }
+            return this;
+        }
+
+        private char validateWhereSymbol(String symbol) {
+            if (symbol == null || symbol.length() != 1) {
+                throw new IllegalArgumentException("多方块 '" + id + "' 的 where 符号必须为单字符：" + symbol);
+            }
+            char ch = symbol.charAt(0);
+            if (ch == controllerSymbol) {
+                throw new IllegalArgumentException("多方块 '" + id + "' 不需要为控制器符号 '" + ch + "' 重复定义 where");
+            }
+            return ch;
+        }
+
+        public MachineBuilderJS portLimit(String roleName, int minCount, int maxCount) {
+            PortRole role = PortRole.parseOrThrow(roleName);
+            PortConstraint existing = portConstraints.get(role);
+            Set<String> tiers = existing == null ? Set.of() : existing.allowedTiers();
+            portConstraints.put(role, new PortConstraint(role, minCount, maxCount, tiers));
+            return this;
+        }
+
+        public MachineBuilderJS portTier(String roleName, Object tiers) {
+            PortRole role = PortRole.parseOrThrow(roleName);
+            Set<String> tierSet = new LinkedHashSet<>();
+            if (tiers instanceof CharSequence cs) {
+                tierSet.add(cs.toString().trim());
+            } else if (tiers instanceof Collection<?> col) {
+                for (Object item : col) {
+                    tierSet.add(String.valueOf(item).trim());
+                }
+            }
+            PortConstraint existing = portConstraints.get(role);
+            int min = existing == null ? 0 : existing.minCount();
+            int max = existing == null ? Integer.MAX_VALUE : existing.maxCount();
+            portConstraints.put(role, new PortConstraint(role, min, max, tierSet));
+            return this;
+        }
+
+        public MachineBuilderJS allowSharedPorts(boolean allow) {
+            this.allowSharedPorts = allow;
+            return this;
+        }
+
+        public MachineBuilderJS workingTickInterval(int ticks) {
+            this.workingTickInterval = Math.max(1, ticks);
+            return this;
+        }
+
+        public MachineBuilderJS fallbackCheckInterval(int ticks) {
+            this.fallbackCheckInterval = Math.max(20, ticks);
+            return this;
+        }
+
+        public MachineBuilderJS baseParallel(int parallel) {
+            this.baseParallel = Math.max(1, parallel);
+            return this;
+        }
+
+        public MachineBuilderJS ui(Consumer<UiBuilderJS> configurer) {
+            UiBuilderJS builder = new UiBuilderJS();
+            configurer.accept(builder);
+            this.uiBuilder = builder;
+            return this;
+        }
+
+        public MachineBuilderJS onForm(Consumer<MachineContextJS> hook) {
+            this.onForm = hook;
+            return this;
+        }
+
+        public MachineBuilderJS onBreak(Consumer<MachineContextJS> hook) {
+            this.onBreak = hook;
+            return this;
+        }
+
+        public MachineBuilderJS beforeRecipe(Consumer<MachineContextJS> hook) {
+            this.beforeRecipe = hook;
+            return this;
+        }
+
+        public MachineBuilderJS modifyDuration(BiFunction<MachineContextJS, Integer, Number> fn) {
+            this.modifyDuration = fn;
+            return this;
+        }
+
+        public MachineBuilderJS modifyParallel(BiFunction<MachineContextJS, Integer, Number> fn) {
+            this.modifyParallel = fn;
+            return this;
+        }
+
+        public MachineBuilderJS modifyEnergy(BiFunction<MachineContextJS, Integer, Number> fn) {
+            this.modifyEnergy = fn;
+            return this;
+        }
+
+        public MachineBuilderJS onWorkingTick(Consumer<MachineContextJS> hook) {
+            this.onWorkingTick = hook;
+            return this;
+        }
+
+        public MachineBuilderJS onFinish(Consumer<MachineContextJS> hook) {
+            this.onFinish = hook;
+            return this;
+        }
+
+        MultiblockDefinition build() {
+            if (MachineryBlockRegistry.getController(controllerId) == null) {
+                throw new IllegalArgumentException(
+                        "多方块 '" + id + "' 指定的控制器方块 '" + controllerId + "' 未使用 'machineryjs:controller' 注册"
+                );
+            }
+            if (layers.isEmpty()) {
+                throw new IllegalArgumentException("多方块 '" + id + "' 缺少 pattern 蓝图定义");
+            }
+
+            // 校验各层行列一致性并定位唯一控制器符号 '@'
+            int expectedRows = layers.get(0).size();
+            int expectedCols = layers.get(0).get(0).length();
+            if (expectedCols == 0) {
+                throw new IllegalArgumentException("多方块 '" + id + "' 的蓝图行长度不能为 0");
+            }
+
+            int ctrlLayer = -1, ctrlRow = -1, ctrlCol = -1;
+            for (int y = 0; y < layers.size(); y++) {
+                List<String> rows = layers.get(y);
+                if (rows.size() != expectedRows) {
+                    throw new IllegalArgumentException(
+                            "多方块 '" + id + "' 第 " + y + " 层行数 (" + rows.size() + ") 与第 0 层 (" + expectedRows + ") 不一致"
+                    );
+                }
+                for (int r = 0; r < rows.size(); r++) {
+                    String line = rows.get(r);
+                    if (line.length() != expectedCols) {
+                        throw new IllegalArgumentException(
+                                "多方块 '" + id + "' 第 " + y + " 层第 " + r + " 行长度 (" + line.length() + ") 与首行 (" + expectedCols + ") 不一致"
+                        );
+                    }
+                    for (int c = 0; c < line.length(); c++) {
+                        if (line.charAt(c) == controllerSymbol) {
+                            if (ctrlLayer >= 0) {
+                                throw new IllegalArgumentException(
+                                        "多方块 '" + id + "' 的蓝图中出现了多个控制器符号 '" + controllerSymbol + "'"
+                                );
+                            }
+                            ctrlLayer = y;
+                            ctrlRow = r;
+                            ctrlCol = c;
+                        }
+                    }
+                }
+            }
+
+            if (ctrlLayer < 0) {
+                throw new IllegalArgumentException(
+                        "多方块 '" + id + "' 的蓝图中缺少控制器符号 '" + controllerSymbol + "'"
+                );
+            }
+
+            List<PatternCell> cells = new ArrayList<>(layers.size() * expectedRows * expectedCols);
+            for (int y = 0; y < layers.size(); y++) {
+                List<String> rows = layers.get(y);
+                for (int r = 0; r < rows.size(); r++) {
+                    String line = rows.get(r);
+                    for (int c = 0; c < line.length(); c++) {
+                        char ch = line.charAt(c);
+                        int relX = c - ctrlCol;
+                        int relY = y - ctrlLayer;
+                        int relZ = r - ctrlRow;
+                        if (ch == controllerSymbol) {
+                            cells.add(new PatternCell(relX, relY, relZ, ch, true, BlockMatcher.any()));
+                            continue;
+                        }
+                        BlockMatcher matcher = symbolMap.get(ch);
+                        if (matcher == null) {
+                            if (ch == ' ' || ch == '_') {
+                                // 未显式指定空格或下划线时，默认视为任意方块（不约束）；如需强制空气可显式 where(' ', p => p.air())
+                                matcher = BlockMatcher.any();
+                            } else {
+                                throw new IllegalArgumentException(
+                                        "多方块 '" + id + "' 蓝图第 " + y + " 层第 " + r + " 行使用了未定义的符号 '" + ch + "'，请通过 .where('" + ch + "', ...) 定义"
+                                );
+                            }
+                        }
+                        cells.add(new PatternCell(relX, relY, relZ, ch, false, matcher));
+                    }
+                }
+            }
+
+            UiDefinition ui = uiBuilder != null ? uiBuilder.buildDefinition() : null;
+            MultiblockHooks hooks = new MultiblockHooks(
+                    onForm,
+                    onBreak,
+                    beforeRecipe,
+                    modifyDuration,
+                    modifyParallel,
+                    modifyEnergy,
+                    onWorkingTick,
+                    onFinish,
+                    uiBuilder != null ? uiBuilder.getDynamicTexts() : Map.of(),
+                    uiBuilder != null ? uiBuilder.getButtonHandlers() : Map.of()
+            );
+
+            return new MultiblockDefinition(
+                    id,
+                    controllerId,
+                    displayName,
+                    cells,
+                    portConstraints,
+                    allowSharedPorts,
+                    workingTickInterval,
+                    fallbackCheckInterval,
+                    baseParallel,
+                    ui,
+                    hooks
+            );
+        }
+    }
+}
