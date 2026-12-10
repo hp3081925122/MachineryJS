@@ -26,28 +26,40 @@ MachineryEvents.multiblock(event => {
     )
     .where('K', p => p.block('minecraft:copper_block').block('minecraft:gold_block'))
     .where(' ', p => p.air())
+    .repeatableLayer(1, 1, 4)
+    .onEnergyLoss('decay')
+    .workingSound('minecraft:block.blastfurnace.fire_crackle', 0.6, 1.0, 20)
     .portLimit('item_input', 1, 4)
     .portLimit('item_output', 1, 4)
     .portLimit('energy_input', 1, 2)
     .ui(ui => ui
-      .size(176, 184)
-      .energyBar(10, 20, 14, 58)
-      .fluidBar(28, 20, 16, 58, 0)
-      .progressBar(52, 22, 92, 14, null, 'right')
-      .errorPanel(52, 40, 92, 38)
-      .statusIndicator(154, 20)
-      .redstoneButton(150, 38)
-      .previewButton(150, 60)
-      .controllerSlot(0, 80, 82)
-      .dynamicText(10, 84, ctx => `温度: ${ctx.machineData.coilTemp || 1800}K`)
-      .playerInventory(8, 102)
+      .size(176, 194)
+      .energyBar(10, 20, 14, 68)
+      .fluidBar(28, 20, 16, 68, 0)
+      .progressBar(52, 20, 92, 14, null, 'right')
+      .errorPanel(52, 38, 92, 50)
+      .statusIndicator(154, 18)
+      .redstoneButton(150, 34)
+      .previewButton(150, 54)
+      .buildButton(150, 74)
+      .controllerSlot(0, 80, 92)
+      .dynamicText(10, 96, ctx => `${ctx.machineData.coilTemp || 1800}K x${ctx.repeatCount}`)
+      .playerInventory(8, 112)
     )
     .onForm(ctx => {
       let goldCoils = ctx.countMatched('K', 'minecraft:gold_block')
-      ctx.machineData.coilTemp = goldCoils >= 8 ? 3600 : 1800
+      ctx.machineData.coilTemp = goldCoils >= 8 * ctx.repeatCount ? 3600 : 1800
+    })
+    .beforeRecipe(ctx => {
+      let minTemp = ctx.recipeData.minTemp || 0
+      let curTemp = ctx.machineData.coilTemp || 1800
+      if (curTemp < minTemp) {
+        ctx.cancel(`温度不足: 需要 ${minTemp}K`)
+      }
     })
     .modifyDuration((ctx, baseTicks) => {
-      return (ctx.machineData.coilTemp || 1800) >= 3600 ? Math.max(1, Math.floor(baseTicks * 0.5)) : baseTicks
+      let tempFactor = (ctx.machineData.coilTemp || 1800) >= 3600 ? 0.5 : 1.0
+      return Math.max(1, Math.floor(baseTicks * tempFactor / ctx.repeatCount))
     })
     .modifyParallel((ctx, baseParallel) => {
       let chip = ctx.getControllerSlot(0)
@@ -68,4 +80,15 @@ ServerEvents.recipes(event => {
     .fluidIn('minecraft:water', 250)
     .itemOut('3x minecraft:iron_ingot')
     .itemOut('minecraft:gold_nugget @ 35%')
+    .data({ minTemp: 1800 })
+    .jeiInfo('需要 1800K 以上线圈')
+
+  event.recipes.machineryjs.process('kubejs:electric_blast_furnace')
+    .duration(160)
+    .energyPerTick(128)
+    .itemIn('minecraft:diamond')
+    .itemOut('minecraft:netherite_scrap')
+    .requireControllerSlot(0, 'minecraft:blaze_rod')
+    .data({ minTemp: 3600 })
+    .jeiInfo('需要 3600K 金块线圈 + 控制器槽位放入烈焰棒')
 })

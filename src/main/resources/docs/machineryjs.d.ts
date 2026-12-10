@@ -9,6 +9,7 @@ declare type MachineryPortRole =
   | 'energy_output';
 
 declare type MachineryFillDirection = 'right' | 'left' | 'up' | 'down';
+declare type MachineryEnergyLossPolicy = 'pause' | 'decay' | 'reset';
 
 declare interface MachineryMachineContext {
   readonly level: any;
@@ -21,11 +22,14 @@ declare interface MachineryMachineContext {
   readonly progress: number;
   readonly duration: number;
   readonly parallel: number;
+  readonly repeatCount: number;
   readonly recipe: any | null;
   readonly recipeId: string | null;
+  readonly recipeData: Record<string, any>;
   readonly machineData: Record<string, any>;
   readonly totalEnergy: number;
   readonly maxEnergy: number;
+  getRecipeData(key: string): any;
   countMatched(symbol: string, blockOrTag: string): number;
   getControllerSlot(index: number): any;
   getPorts(role: MachineryPortRole): any[];
@@ -65,6 +69,7 @@ declare interface MachineryUiBuilder {
   image(x: number, y: number, width: number, height: number, texture: string, u?: number, v?: number, texW?: number, texH?: number): this;
   redstoneButton(x: number, y: number): this;
   previewButton(x: number, y: number): this;
+  buildButton(x: number, y: number): this;
   button(x: number, y: number, width: number, height: number, id: string, label: string, onClick: (ctx: MachineryMachineContext) => void): this;
   controllerSlot(slotIndex: number, x: number, y: number): this;
   playerInventory(x: number, y: number): this;
@@ -83,6 +88,9 @@ declare interface MachineryMachineBuilder {
   workingTickInterval(ticks: number): this;
   fallbackCheckInterval(ticks: number): this;
   baseParallel(parallel: number): this;
+  repeatableLayer(layerIndex: number, minRepeat: number, maxRepeat: number): this;
+  onEnergyLoss(policy: MachineryEnergyLossPolicy): this;
+  workingSound(soundId: string, volume?: number, pitch?: number, intervalTicks?: number): this;
   ui(configurer: (ui: MachineryUiBuilder) => void): this;
   onForm(hook: (ctx: MachineryMachineContext) => void): this;
   onBreak(hook: (ctx: MachineryMachineContext) => void): this;
@@ -114,5 +122,10 @@ declare interface MachineryProcessRecipe {
   catalystFluid(fluidOrTag: any, amount: number): this;
   itemOut(output: any, chance?: number): this;
   fluidOut(fluidOrStack: any, amount: number, chance?: number): this;
+  requireControllerSlot(slotIndex: number, itemOrTag: any): this;
+  data(entries: Record<string, any>): this;
+  data(key: string, value: any): this;
+  jeiInfo(line: string): this;
+  info(line: string): this;
   id(id: string): this;
 }

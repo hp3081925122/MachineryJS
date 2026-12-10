@@ -142,6 +142,11 @@ public final class UiBuilderJS {
         return this;
     }
 
+    public UiBuilderJS buildButton(int x, int y) {
+        widgets.add(UiDefinition.WidgetSpec.buildButton(x, y));
+        return this;
+    }
+
     public UiBuilderJS button(int x, int y, int width, int height, String id, String label, Consumer<MachineContextJS> onClick) {
         if (id == null || id.isBlank()) {
             throw new IllegalArgumentException("自定义按钮 ID 不能为空");

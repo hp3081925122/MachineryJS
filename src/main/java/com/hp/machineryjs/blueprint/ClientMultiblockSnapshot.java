@@ -32,6 +32,8 @@ public record ClientMultiblockSnapshot(
         int minX, int maxX,
         int minY, int maxY,
         int minZ, int maxZ,
+        int minRepeat,
+        int maxRepeat,
         List<CellSnapshot> cells,
         List<PortRuleSnapshot> portRules,
         @Nullable UiDefinition uiDefinition
@@ -138,10 +140,12 @@ public record ClientMultiblockSnapshot(
             int maxY = buf.readVarInt();
             int minZ = buf.readVarInt();
             int maxZ = buf.readVarInt();
+            int minRepeat = buf.readVarInt();
+            int maxRepeat = buf.readVarInt();
             List<CellSnapshot> cells = CellSnapshot.STREAM_CODEC.apply(ByteBufCodecs.list()).decode(buf);
             List<PortRuleSnapshot> rules = PortRuleSnapshot.STREAM_CODEC.apply(ByteBufCodecs.list()).decode(buf);
             UiDefinition ui = ByteBufCodecs.optional(UiDefinition.STREAM_CODEC).decode(buf).orElse(null);
-            return new ClientMultiblockSnapshot(id, ctrlId, name, minX, maxX, minY, maxY, minZ, maxZ, cells, rules, ui);
+            return new ClientMultiblockSnapshot(id, ctrlId, name, minX, maxX, minY, maxY, minZ, maxZ, minRepeat, maxRepeat, cells, rules, ui);
         }
 
         @Override
@@ -155,6 +159,8 @@ public record ClientMultiblockSnapshot(
             buf.writeVarInt(snap.maxY());
             buf.writeVarInt(snap.minZ());
             buf.writeVarInt(snap.maxZ());
+            buf.writeVarInt(snap.minRepeat());
+            buf.writeVarInt(snap.maxRepeat());
             CellSnapshot.STREAM_CODEC.apply(ByteBufCodecs.list()).encode(buf, snap.cells());
             PortRuleSnapshot.STREAM_CODEC.apply(ByteBufCodecs.list()).encode(buf, snap.portRules());
             ByteBufCodecs.optional(UiDefinition.STREAM_CODEC).encode(buf, Optional.ofNullable(snap.uiDefinition()));
@@ -212,6 +218,9 @@ public record ClientMultiblockSnapshot(
             ruleSnaps.add(new PortRuleSnapshot(c.role(), c.minCount(), c.maxCount()));
         }
 
+        RepeatableLayerSpec rep = def.getRepeatableLayer();
+        int minRep = rep == null ? 1 : rep.minRepeat();
+        int maxRep = rep == null ? 1 : rep.maxRepeat();
         return new ClientMultiblockSnapshot(
                 def.getId(),
                 def.getControllerBlockId(),
@@ -219,6 +228,7 @@ public record ClientMultiblockSnapshot(
                 def.getMinX(), def.getMaxX(),
                 def.getMinY(), def.getMaxY(),
                 def.getMinZ(), def.getMaxZ(),
+                minRep, maxRep,
                 List.copyOf(cellSnaps),
                 List.copyOf(ruleSnaps),
                 def.getUiDefinition()

@@ -15,7 +15,8 @@ public record ValidationResult(
         Status status,
         Map<PortRole, List<BlockPos>> boundPorts,
         Map<Character, List<BlockPos>> matchedSymbols,
-        List<ValidationError> errors
+        List<ValidationError> errors,
+        int repeatCount
 ) {
     public enum Status {
         FORMED,
@@ -32,6 +33,16 @@ public record ValidationResult(
         boundPorts = Collections.unmodifiableMap(portsCopy);
         matchedSymbols = matchedSymbols == null ? Map.of() : Collections.unmodifiableMap(matchedSymbols);
         errors = errors == null ? List.of() : List.copyOf(errors);
+        repeatCount = Math.max(1, repeatCount);
+    }
+
+    public ValidationResult(
+            Status status,
+            Map<PortRole, List<BlockPos>> boundPorts,
+            Map<Character, List<BlockPos>> matchedSymbols,
+            List<ValidationError> errors
+    ) {
+        this(status, boundPorts, matchedSymbols, errors, 1);
     }
 
     public boolean isFormed() {
@@ -52,7 +63,8 @@ public record ValidationResult(
                         controllerPos,
                         net.minecraft.network.chat.Component.empty(),
                         net.minecraft.network.chat.Component.empty()
-                ))
+                )),
+                1
         );
     }
 }

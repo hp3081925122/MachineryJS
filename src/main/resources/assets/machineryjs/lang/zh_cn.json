@@ -32,6 +32,7 @@
   "machineryjs.status.no_energy": "能量不足",
   "machineryjs.status.energy_full": "能量输出仓已满",
   "machineryjs.status.output_full": "输出仓已满",
+  "machineryjs.status.missing_controller_slot": "控制器槽位 #%s 缺少所需物品",
 
   "machineryjs.redstone.mode.0": "红石模式: 忽略",
   "machineryjs.redstone.mode.1": "红石模式: 高电平启用",
@@ -46,6 +47,17 @@
   "machineryjs.tooltip.progress": "进度: %s%% (%s / %s tick)",
   "machineryjs.tooltip.catalyst": "不消耗",
   "machineryjs.tooltip.chance": "概率: %s%%",
+  "machineryjs.tooltip.controller_slot": "控制器槽位 #%s（不消耗）",
+
+  "machineryjs.structure.repeatable": "可叠层: %s~%s",
+
+  "machineryjs.assist.button_tooltip": "从背包辅助搭建",
+  "machineryjs.assist.formed": "辅助搭建完成（放置 %s 个方块），结构已成型！",
+  "machineryjs.assist.partial": "已放置 %s 个方块，还缺 %s 处（缺少：%s）",
+  "machineryjs.assist.placed": "已从背包辅助放置 %s 个方块",
+  "machineryjs.assist.already_formed": "多方块结构已成型",
+  "machineryjs.assist.missing": "背包缺少 %s（共缺 %s 处）",
+  "machineryjs.assist.obstructed": "结构区域内存在 %s 处阻挡方块，请先清理",
 
   "machineryjs.cmd.list_header": "已加载 %s 个多方块机器定义:",
   "machineryjs.cmd.no_controller": "请将准星对准多方块控制器方块",

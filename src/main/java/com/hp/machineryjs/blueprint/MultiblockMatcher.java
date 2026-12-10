@@ -6,6 +6,8 @@ import com.hp.machineryjs.port.PortRole;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -26,7 +28,7 @@ public final class MultiblockMatcher {
     }
 
     /**
-     * 检查多方块世界包围盒涉及的所有区块是否均已加载（绝不触发强制区块加载）。
+     * 检查多方块世界包围盒涉及的所有区块是否均已加载且处于可 tick 状态（绝不触发强制区块加载）。
      */
     public static boolean areAllChunksLoaded(Level level, MultiblockDefinition definition, BlockPos controllerPos, Direction facing) {
         MultiblockDefinition.WorldBounds bounds = definition.getWorldBounds(controllerPos, facing);
@@ -34,9 +36,13 @@ public final class MultiblockMatcher {
         int maxChunkX = bounds.maxX() >> 4;
         int minChunkZ = bounds.minZ() >> 4;
         int maxChunkZ = bounds.maxZ() >> 4;
+        ServerLevel serverLevel = level instanceof ServerLevel sl ? sl : null;
         for (int cx = minChunkX; cx <= maxChunkX; cx++) {
             for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
                 if (!level.hasChunk(cx, cz)) {
+                    return false;
+                }
+                if (serverLevel != null && !serverLevel.getChunkSource().isPositionTicking(ChunkPos.asLong(cx, cz))) {
                     return false;
                 }
             }
@@ -45,15 +51,41 @@ public final class MultiblockMatcher {
     }
 
     /**
-     * 校验指定控制器周围是否构成完整的多方块结构。
+     * 校验指定控制器周围是否构成完整的多方块结构（支持可变层数从最大叠层向下贪心匹配）。
      */
     public static ValidationResult validate(Level level, MultiblockDefinition definition, BlockPos controllerPos, Direction facing) {
         if (!areAllChunksLoaded(level, definition, controllerPos, facing)) {
             return ValidationResult.suspended(controllerPos);
         }
 
-        List<PatternCell> cells = definition.getCells();
-        List<BlockPos> offsets = definition.getRotatedOffsets(facing);
+        RepeatableLayerSpec repeatable = definition.getRepeatableLayer();
+        if (repeatable == null) {
+            return validateForRepeat(level, definition, controllerPos, facing, 1);
+        }
+
+        // 从最大允许叠层向最小叠层贪心匹配，优先命中最高有效叠层数
+        ValidationResult minFallback = null;
+        for (int k = repeatable.maxRepeat(); k >= repeatable.minRepeat(); k--) {
+            ValidationResult candidate = validateForRepeat(level, definition, controllerPos, facing, k);
+            if (candidate.isFormed()) {
+                return candidate;
+            }
+            if (k == repeatable.minRepeat()) {
+                minFallback = candidate;
+            }
+        }
+        return minFallback != null ? minFallback : validateForRepeat(level, definition, controllerPos, facing, repeatable.minRepeat());
+    }
+
+    private static ValidationResult validateForRepeat(
+            Level level,
+            MultiblockDefinition definition,
+            BlockPos controllerPos,
+            Direction facing,
+            int repeatCount
+    ) {
+        List<PatternCell> cells = definition.getCellsForRepeat(repeatCount);
+        List<BlockPos> offsets = definition.getRotatedOffsetsForRepeat(repeatCount, facing);
         Map<PortRole, List<BlockPos>> boundPorts = new EnumMap<>(PortRole.class);
         for (PortRole role : PortRole.values()) {
             boundPorts.put(role, new ArrayList<>());
@@ -146,9 +178,9 @@ public final class MultiblockMatcher {
         }
 
         if (!errors.isEmpty()) {
-            return new ValidationResult(ValidationResult.Status.UNFORMED, boundPorts, matchedSymbols, errors);
+            return new ValidationResult(ValidationResult.Status.UNFORMED, boundPorts, matchedSymbols, errors, repeatCount);
         }
-        return new ValidationResult(ValidationResult.Status.FORMED, boundPorts, matchedSymbols, List.of());
+        return new ValidationResult(ValidationResult.Status.FORMED, boundPorts, matchedSymbols, List.of(), repeatCount);
     }
 
     private static void addError(List<ValidationError> errors, ValidationError error) {

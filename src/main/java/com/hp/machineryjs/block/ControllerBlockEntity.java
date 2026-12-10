@@ -2,6 +2,7 @@ package com.hp.machineryjs.block;
 
 import com.hp.machineryjs.MachineryJS;
 import com.hp.machineryjs.MachineryRegistries;
+import com.hp.machineryjs.blueprint.EnergyLossPolicy;
 import com.hp.machineryjs.blueprint.MultiblockDefinition;
 import com.hp.machineryjs.blueprint.MultiblockHooks;
 import com.hp.machineryjs.blueprint.MultiblockMatcher;
@@ -9,10 +10,12 @@ import com.hp.machineryjs.blueprint.MultiblockRegistry;
 import com.hp.machineryjs.blueprint.MultiblockSpatialIndex;
 import com.hp.machineryjs.blueprint.ValidationError;
 import com.hp.machineryjs.blueprint.ValidationResult;
+import com.hp.machineryjs.blueprint.WorkingSoundSpec;
 import com.hp.machineryjs.kubejs.event.MachineContextJS;
 import com.hp.machineryjs.network.MachineryNetwork;
 import com.hp.machineryjs.port.ControllerSpec;
 import com.hp.machineryjs.port.PortRole;
+import com.hp.machineryjs.recipe.ControllerSlotRequirement;
 import com.hp.machineryjs.recipe.MultiblockPortAggregator;
 import com.hp.machineryjs.recipe.MultiblockRecipe;
 import com.hp.machineryjs.ui.ControllerMenu;
@@ -24,7 +27,10 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.Containers;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.entity.player.Inventory;
@@ -68,6 +74,7 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
     private final ItemStackHandler controllerInventory;
 
     private ValidationResult.Status status = ValidationResult.Status.UNFORMED;
+    private boolean formedOnce = false;
     private boolean structureDirty = true;
     private boolean recipeDirty = true;
     private boolean registeredInIndex = false;
@@ -75,6 +82,7 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
     private Map<PortRole, List<BlockPos>> boundPorts = new EnumMap<>(PortRole.class);
     private Map<Character, List<BlockPos>> matchedSymbols = Map.of();
     private List<ValidationError> lastErrors = List.of();
+    private int repeatCount = 1;
 
     // 当前正在运行的配方状态
     private @Nullable ResourceLocation activeRecipeId;
@@ -174,6 +182,10 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
         return currentParallel;
     }
 
+    public int getRepeatCount() {
+        return repeatCount;
+    }
+
     public RedstoneMode getRedstoneMode() {
         return redstoneMode;
     }
@@ -210,6 +222,20 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
 
     public void markStructureDirty() {
         this.structureDirty = true;
+    }
+
+    /**
+     * 当结构所跨任意区块发生卸载时立即切入挂起态，冻结配方进度且绝不触发 onBreak。
+     */
+    public void onStructureChunkUnloaded() {
+        this.structureDirty = true;
+        if (this.status == ValidationResult.Status.FORMED) {
+            this.status = ValidationResult.Status.SUSPENDED;
+            this.working = false;
+            this.lastErrors = ValidationResult.suspended(worldPosition).errors();
+            updateBlockVisualState(true, false);
+            setChanged();
+        }
     }
 
     public void markRecipeDirty() {
@@ -300,9 +326,9 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
             be.performValidation(def);
         }
 
-        // 2. 非已成型态（未成型或跨区块挂起）直接短路，保留挂起态的配方进度
+        // 2. 非已成型态（未成型或跨区块挂起）直接短路，保留挂起态的配方进度与外观成型标记
         if (be.status != ValidationResult.Status.FORMED) {
-            be.updateBlockVisualState(false, false);
+            be.updateBlockVisualState(be.status == ValidationResult.Status.SUSPENDED, false);
             return;
         }
 
@@ -351,20 +377,29 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
         ValidationResult.Status prevStatus = this.status;
 
         if (result.isSuspended()) {
-            // 跨区块未加载：保持挂起冻结，不解绑、不触发 onBreak、不丢进度
-            this.status = ValidationResult.Status.SUSPENDED;
-            this.lastErrors = result.errors();
-            this.working = false;
+            // 仅对已成型过的机器切入跨区块挂起冻结；从未成型的新控制器保持 UNFORMED，避免跳过首次 onForm
+            if (this.formedOnce || prevStatus == ValidationResult.Status.FORMED || prevStatus == ValidationResult.Status.SUSPENDED) {
+                this.status = ValidationResult.Status.SUSPENDED;
+                this.lastErrors = result.errors();
+                this.working = false;
+            } else {
+                this.status = ValidationResult.Status.UNFORMED;
+                this.lastErrors = result.errors();
+                this.working = false;
+            }
             return;
         }
 
         if (result.isFormed()) {
-            boolean newlyFormed = prevStatus == ValidationResult.Status.UNFORMED;
+            boolean newlyFormed = !this.formedOnce || prevStatus == ValidationResult.Status.UNFORMED;
+            int prevRepeat = this.repeatCount;
             rebindPorts(level, result.boundPorts());
             this.matchedSymbols = result.matchedSymbols();
+            this.repeatCount = result.repeatCount();
             this.lastErrors = List.of();
             this.status = ValidationResult.Status.FORMED;
-            if (newlyFormed) {
+            this.formedOnce = true;
+            if (newlyFormed || prevRepeat != this.repeatCount) {
                 this.recipeDirty = true;
                 invokeHookSafe(def.getHooks().onForm(), new MachineContextJS(this, null, null), "onForm");
             }
@@ -383,7 +418,9 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
             unbindAllPorts(level);
         }
         this.status = ValidationResult.Status.UNFORMED;
+        this.formedOnce = false;
         this.matchedSymbols = Map.of();
+        this.repeatCount = 1;
         this.lastErrors = errors;
         this.working = false;
         // 结构真正破坏时重置当前运行中的配方进度
@@ -470,7 +507,14 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
                 continue;
             }
 
-            // 2. 调用 KJS beforeRecipe 校验钩子（可附带拒绝原因显示在界面）
+            // 2. 校验配方要求的控制器自带槽位（如编程电路/模具/升级卡）
+            int missingCtrlSlot = findMissingControllerSlot(recipe);
+            if (missingCtrlSlot >= 0) {
+                lastBlockReason = Component.translatable("machineryjs.status.missing_controller_slot", missingCtrlSlot).getString();
+                continue;
+            }
+
+            // 3. 调用 KJS beforeRecipe 校验钩子（可附带拒绝原因显示在界面）
             if (def.getHooks().beforeRecipe() != null) {
                 invokeHookSafe(def.getHooks().beforeRecipe(), ctx, "beforeRecipe");
                 if (ctx.isCancelled()) {
@@ -479,7 +523,7 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
                 }
             }
 
-            // 3. 计算最终耗时
+            // 4. 计算最终耗时
             int effDuration = recipe.duration();
             if (def.getHooks().modifyDuration() != null) {
                 Number n = invokeFunctionSafe(def.getHooks().modifyDuration(), ctx, effDuration, "modifyDuration");
@@ -488,7 +532,7 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
                 }
             }
 
-            // 4. 正式扣料并启动配方
+            // 5. 正式扣料并启动配方
             aggregator.consumeInputs(recipe, parallel, recipe.energyTotal(), lvl.getRandom());
             this.activeRecipeId = holder.id();
             this.progress = 0;
@@ -507,6 +551,19 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
         updateBlockVisualState(true, false);
     }
 
+    private int findMissingControllerSlot(MultiblockRecipe recipe) {
+        if (recipe.controllerSlots().isEmpty()) {
+            return -1;
+        }
+        for (ControllerSlotRequirement req : recipe.controllerSlots()) {
+            ItemStack stack = getControllerSlotStack(req.slotIndex());
+            if (!req.matches(stack)) {
+                return req.slotIndex();
+            }
+        }
+        return -1;
+    }
+
     private void tickActiveRecipe(Level lvl, MultiblockDefinition def, MultiblockPortAggregator aggregator, long gameTime) {
         MultiblockRecipe recipe = findRecipeById(lvl, activeRecipeId);
         if (recipe == null) {
@@ -518,9 +575,17 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
         long tickEnergy = (long) currentEnergyPerTick * currentParallel;
         if (tickEnergy > 0) {
             if (!aggregator.consumeEnergy(tickEnergy)) {
-                // 电量不足时暂停推进但不吞料，待供电恢复继续
+                // 按机器配置的缺电策略处理进度（默认暂停不吞料，可选缓慢回退或进度归零）
                 working = false;
                 statusMessage = Component.translatable("machineryjs.status.no_energy").getString();
+                EnergyLossPolicy policy = def.getEnergyLossPolicy();
+                if (policy == EnergyLossPolicy.DECAY && progress > 0) {
+                    progress = Math.max(0, progress - 2);
+                    setChanged();
+                } else if (policy == EnergyLossPolicy.RESET && progress > 0) {
+                    progress = 0;
+                    setChanged();
+                }
                 updateBlockVisualState(true, false);
                 return;
             }
@@ -537,6 +602,16 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
         statusMessage = "";
         progress++;
         updateBlockVisualState(true, true);
+
+        // 播放声明式工作循环音效
+        WorkingSoundSpec soundSpec = def.getWorkingSound();
+        if (soundSpec != null && lvl instanceof ServerLevel serverLevel
+                && (progress == 1 || progress % soundSpec.intervalTicks() == 0)) {
+            SoundEvent sound = BuiltInRegistries.SOUND_EVENT.get(soundSpec.soundId());
+            if (sound != null) {
+                serverLevel.playSound(null, worldPosition, sound, SoundSource.BLOCKS, soundSpec.volume(), soundSpec.pitch());
+            }
+        }
 
         // 按配置间隔执行 onWorkingTick，避免无脑每 tick 回调 JS 影响 TPS
         if (def.getHooks().onWorkingTick() != null && (progress % def.getWorkingTickInterval() == 0)) {
@@ -735,6 +810,8 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
             tag.put("ControllerItems", controllerInventory.serializeNBT(registries));
         }
         tag.putInt("RedstoneMode", redstoneMode.ordinal());
+        tag.putBoolean("WasFormed", formedOnce || status == ValidationResult.Status.FORMED || status == ValidationResult.Status.SUSPENDED);
+        tag.putInt("RepeatCount", repeatCount);
         if (activeRecipeId != null) {
             tag.putString("ActiveRecipe", activeRecipeId.toString());
             tag.putInt("Progress", progress);
@@ -755,6 +832,13 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
         }
         int rs = tag.getInt("RedstoneMode");
         this.redstoneMode = RedstoneMode.values()[Math.floorMod(rs, RedstoneMode.values().length)];
+        this.repeatCount = Math.max(1, tag.getInt("RepeatCount"));
+        boolean wasFormed = tag.getBoolean("WasFormed");
+        this.formedOnce = wasFormed;
+        if (wasFormed) {
+            // 区块重新加载前先置于挂起态，待结构周边全部加载完毕后无缝恢复为已成型，不重复触发 onForm
+            this.status = ValidationResult.Status.SUSPENDED;
+        }
         if (tag.contains("ActiveRecipe")) {
             this.activeRecipeId = ResourceLocation.tryParse(tag.getString("ActiveRecipe"));
             this.progress = Math.max(0, tag.getInt("Progress"));

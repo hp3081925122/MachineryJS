@@ -5,6 +5,7 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -16,11 +17,14 @@ import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.Level;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 标准多方块加工配方（machineryjs:process）：
- * 完整支持多物品/多流体输入输出、概率与催化剂、每 tick 耗能/发电（负数表示发电）、一次性启动耗能与优先级排序。
+ * 完整支持多物品/多流体输入输出、概率与催化剂、控制器槽位匹配、自定义元数据、JEI/EMI 说明行、每 tick 耗能/发电与优先级排序。
  */
 public record MultiblockRecipe(
         ResourceLocation machineId,
@@ -31,7 +35,10 @@ public record MultiblockRecipe(
         List<SizedItemInput> itemInputs,
         List<SizedFluidInput> fluidInputs,
         List<ChanceItemOutput> itemOutputs,
-        List<ChanceFluidOutput> fluidOutputs
+        List<ChanceFluidOutput> fluidOutputs,
+        List<ControllerSlotRequirement> controllerSlots,
+        CompoundTag customData,
+        List<String> infoLines
 ) implements Recipe<RecipeInput> {
     public static final MapCodec<MultiblockRecipe> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             ResourceLocation.CODEC.fieldOf("machine").forGetter(MultiblockRecipe::machineId),
@@ -42,7 +49,10 @@ public record MultiblockRecipe(
             SizedItemInput.CODEC.listOf().optionalFieldOf("item_inputs", List.of()).forGetter(MultiblockRecipe::itemInputs),
             SizedFluidInput.CODEC.listOf().optionalFieldOf("fluid_inputs", List.of()).forGetter(MultiblockRecipe::fluidInputs),
             ChanceItemOutput.CODEC.listOf().optionalFieldOf("item_outputs", List.of()).forGetter(MultiblockRecipe::itemOutputs),
-            ChanceFluidOutput.CODEC.listOf().optionalFieldOf("fluid_outputs", List.of()).forGetter(MultiblockRecipe::fluidOutputs)
+            ChanceFluidOutput.CODEC.listOf().optionalFieldOf("fluid_outputs", List.of()).forGetter(MultiblockRecipe::fluidOutputs),
+            ControllerSlotRequirement.CODEC.listOf().optionalFieldOf("controller_slots", List.of()).forGetter(MultiblockRecipe::controllerSlots),
+            CompoundTag.CODEC.optionalFieldOf("data", new CompoundTag()).forGetter(MultiblockRecipe::customData),
+            Codec.STRING.listOf().optionalFieldOf("info_lines", List.of()).forGetter(MultiblockRecipe::infoLines)
     ).apply(instance, MultiblockRecipe::new));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, MultiblockRecipe> STREAM_CODEC = new StreamCodec<>() {
@@ -57,7 +67,10 @@ public record MultiblockRecipe(
             List<SizedFluidInput> fIn = SizedFluidInput.STREAM_CODEC.apply(ByteBufCodecs.list()).decode(buf);
             List<ChanceItemOutput> iOut = ChanceItemOutput.STREAM_CODEC.apply(ByteBufCodecs.list()).decode(buf);
             List<ChanceFluidOutput> fOut = ChanceFluidOutput.STREAM_CODEC.apply(ByteBufCodecs.list()).decode(buf);
-            return new MultiblockRecipe(machine, duration, ept, etotal, priority, iIn, fIn, iOut, fOut);
+            List<ControllerSlotRequirement> ctrlSlots = ControllerSlotRequirement.STREAM_CODEC.apply(ByteBufCodecs.list()).decode(buf);
+            CompoundTag data = ByteBufCodecs.COMPOUND_TAG.decode(buf);
+            List<String> info = ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list()).decode(buf);
+            return new MultiblockRecipe(machine, duration, ept, etotal, priority, iIn, fIn, iOut, fOut, ctrlSlots, data, info);
         }
 
         @Override
@@ -71,6 +84,9 @@ public record MultiblockRecipe(
             SizedFluidInput.STREAM_CODEC.apply(ByteBufCodecs.list()).encode(buf, recipe.fluidInputs());
             ChanceItemOutput.STREAM_CODEC.apply(ByteBufCodecs.list()).encode(buf, recipe.itemOutputs());
             ChanceFluidOutput.STREAM_CODEC.apply(ByteBufCodecs.list()).encode(buf, recipe.fluidOutputs());
+            ControllerSlotRequirement.STREAM_CODEC.apply(ByteBufCodecs.list()).encode(buf, recipe.controllerSlots());
+            ByteBufCodecs.COMPOUND_TAG.encode(buf, recipe.customData());
+            ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list()).encode(buf, recipe.infoLines());
         }
     };
 
@@ -80,6 +96,31 @@ public record MultiblockRecipe(
         fluidInputs = fluidInputs == null ? List.of() : List.copyOf(fluidInputs);
         itemOutputs = itemOutputs == null ? List.of() : List.copyOf(itemOutputs);
         fluidOutputs = fluidOutputs == null ? List.of() : List.copyOf(fluidOutputs);
+        controllerSlots = controllerSlots == null ? List.of() : List.copyOf(controllerSlots);
+        customData = customData == null ? new CompoundTag() : customData.copy();
+        infoLines = infoLines == null ? List.of() : List.copyOf(infoLines);
+    }
+
+    /**
+     * 将自定义 NBT 转换为便于 KubeJS 直接通过点语法读取的不可变键值表。
+     */
+    public Map<String, Object> getDataMap() {
+        if (customData.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Object> map = new LinkedHashMap<>();
+        for (String key : customData.getAllKeys()) {
+            byte tagType = customData.getTagType(key);
+            switch (tagType) {
+                case CompoundTag.TAG_BYTE -> map.put(key, customData.getBoolean(key));
+                case CompoundTag.TAG_SHORT, CompoundTag.TAG_INT -> map.put(key, customData.getInt(key));
+                case CompoundTag.TAG_LONG -> map.put(key, customData.getLong(key));
+                case CompoundTag.TAG_FLOAT, CompoundTag.TAG_DOUBLE -> map.put(key, customData.getDouble(key));
+                case CompoundTag.TAG_STRING -> map.put(key, customData.getString(key));
+                default -> map.put(key, customData.get(key));
+            }
+        }
+        return Collections.unmodifiableMap(map);
     }
 
     @Override

@@ -5,11 +5,11 @@
 ## 核心特性
 
 - **完全由 KubeJS 自注册控制器与仓室**：内置 `machineryjs:controller` 与 6 类可跨机器复用的仓室构建器（物品输入/输出总线、流体输入/输出仓、FE 能量输入/输出仓）。
-- **热重载蓝图与弹性仓室**：`MachineryEvents.multiblock` 支持按层切片字符串模板、4 向水平自动旋转、标签/属性/仓室角色约束与 `/reload` 热重载。
+- **热重载蓝图、可变层数与弹性仓室**：`MachineryEvents.multiblock` 支持按层切片字符串模板、4 向水平自动旋转、标签/属性/仓室角色约束、`.repeatableLayer(layerIndex, min, max)` 纵向可变叠层、`.onEnergyLoss('pause' | 'decay' | 'reset')` 缺电策略、`.workingSound(...)` 工作音效简写与 `/reload` 热重载。
 - **性能与跨区块安全**：按维度与区块分桶的事件驱动空间索引（不每 tick 扫 3D 矩阵）；跨未加载区块时自动切入 `SUSPENDED` 冻结保留进度，绝不误拆、绝不强加载区块。
-- **多方块加工配方与生命周期钩子**：`event.recipes.machineryjs.process(machineId)` 支持多物品/流体输入输出、催化剂、概率输出（含 `'item @ 35%'` 简写）、持续/一次性耗能与发电，以及 `onForm` / `onBreak` / `beforeRecipe` / `modifyDuration` / `modifyParallel` / `modifyEnergy` / `onWorkingTick` / `onFinish` 钩子。
-- **默认回退 UI + KJS 声明式自定义面板**：不写 UI 时自带默认状态/报错/进度/能量面板；支持自定义背景、进度条、能量条、流体槽、动态文本、自定义按钮与控制器自带槽位。
-- **玩家搭建指引与 JEI / EMI 集成**：潜行右键控制器或点界面按钮开启光影兼容的世界内全息投影（潜行滚轮逐层切片、错块标红）；安装 JEI 或 EMI 时自动提供 3D 可旋转多方块结构页与配方页。
+- **多方块加工配方与生命周期钩子**：`event.recipes.machineryjs.process(machineId)` 支持多物品/流体输入输出、催化剂、概率输出（含 `'item @ 35%'` 简写）、持续/一次性耗能与发电、`.data({...})` 配方自定义元数据（钩子通过 `ctx.recipeData` 读取）、`.jeiInfo(...)` JEI/EMI 条件说明、`.requireControllerSlot(slotIndex, 'item_or_tag')` 控制器槽位过滤与催化剂展示，以及完整生命周期钩子。
+- **默认回退 UI + KJS 声明式自定义面板**：不写 UI 时自带默认状态/报错/进度/能量/辅助搭建面板；支持自定义背景、进度条、能量条、流体槽、动态文本、自定义按钮、辅助搭建按钮与控制器自带槽位。
+- **生存模式背包辅助搭建、全息投影与 JEI / EMI 集成**：空手潜行右键切换光影兼容的世界内全息投影（潜行滚轮逐层切片、错块标红）；手持方块潜行右键未成型控制器或点击界面 `B` 按钮自动从背包消耗材料辅助搭建；安装 JEI 或 EMI 时自动提供 3D 可旋转多方块结构页与配方页。
 
 ## 示例脚本
 

@@ -32,6 +32,7 @@
   "machineryjs.status.no_energy": "Insufficient Energy",
   "machineryjs.status.energy_full": "Energy Output Full",
   "machineryjs.status.output_full": "Output Hatch Full",
+  "machineryjs.status.missing_controller_slot": "Missing required item in controller slot #%s",
 
   "machineryjs.redstone.mode.0": "Redstone: Ignored",
   "machineryjs.redstone.mode.1": "Redstone: High",
@@ -46,6 +47,17 @@
   "machineryjs.tooltip.progress": "Progress: %s%% (%s / %s ticks)",
   "machineryjs.tooltip.catalyst": "Not Consumed",
   "machineryjs.tooltip.chance": "Chance: %s%%",
+  "machineryjs.tooltip.controller_slot": "Controller Slot #%s (Not Consumed)",
+
+  "machineryjs.structure.repeatable": "Layers: %s~%s",
+
+  "machineryjs.assist.button_tooltip": "Assist Build from Inventory",
+  "machineryjs.assist.formed": "Assist build placed %s block(s) — structure formed!",
+  "machineryjs.assist.partial": "Placed %s block(s); %s remaining (missing: %s)",
+  "machineryjs.assist.placed": "Placed %s block(s) from inventory",
+  "machineryjs.assist.already_formed": "Multiblock structure is already formed",
+  "machineryjs.assist.missing": "Missing %s in inventory (%s needed)",
+  "machineryjs.assist.obstructed": "%s block(s) are obstructing the structure",
 
   "machineryjs.cmd.list_header": "Loaded %s multiblock definition(s):",
   "machineryjs.cmd.no_controller": "Look at a multiblock controller block",

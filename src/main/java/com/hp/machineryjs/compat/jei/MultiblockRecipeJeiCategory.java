@@ -6,6 +6,7 @@ import com.hp.machineryjs.blueprint.MultiblockRegistry;
 import com.hp.machineryjs.client.GuiFluidRenderer;
 import com.hp.machineryjs.recipe.ChanceFluidOutput;
 import com.hp.machineryjs.recipe.ChanceItemOutput;
+import com.hp.machineryjs.recipe.ControllerSlotRequirement;
 import com.hp.machineryjs.recipe.MultiblockRecipe;
 import com.hp.machineryjs.recipe.SizedFluidInput;
 import com.hp.machineryjs.recipe.SizedItemInput;
@@ -46,7 +47,7 @@ public final class MultiblockRecipeJeiCategory extends AbstractJeiCategory<Recip
             (JeiRecipeKey) JeiRecipeKey.create(MachineryJS.MOD_ID, "process", RecipeHolder.class);
 
     public static final int WIDTH = 166;
-    public static final int HEIGHT = 88;
+    public static final int HEIGHT = 106;
 
     public MultiblockRecipeJeiCategory(IGuiHelper guiHelper) {
         super(
@@ -80,6 +81,30 @@ public final class MultiblockRecipeJeiCategory extends AbstractJeiCategory<Recip
         ResourceLocation ctrlId = snap != null ? snap.controllerBlockId() : recipe.machineId();
         if (BuiltInRegistries.BLOCK.containsKey(ctrlId)) {
             JeiSlotCompat.addInvisibleItem(builder, RecipeIngredientRole.CATALYST, new ItemStack(BuiltInRegistries.BLOCK.get(ctrlId)));
+        }
+
+        // 配方要求的控制器槽位催化剂（如编程电路/模具/升级卡），居中展示在进度箭头上方
+        List<ControllerSlotRequirement> ctrlSlots = recipe.controllerSlots();
+        int visibleCtrl = Math.min(2, ctrlSlots.size());
+        for (int i = 0; i < ctrlSlots.size(); i++) {
+            ControllerSlotRequirement req = ctrlSlots.get(i);
+            List<ItemStack> stacks = new ArrayList<>();
+            for (ItemStack raw : req.ingredient().getItems()) {
+                stacks.add(raw.copyWithCount(req.count()));
+            }
+            if (stacks.isEmpty()) {
+                continue;
+            }
+            if (i < visibleCtrl) {
+                int sx = visibleCtrl == 1 ? 74 : (65 + i * 18);
+                int sy = 16;
+                int slotIdx = req.slotIndex();
+                IRecipeSlotBuilder slot = JeiSlotCompat.addItems(builder.addSlot(RecipeIngredientRole.CATALYST, sx, sy), stacks);
+                slot.addRichTooltipCallback((view, tooltip) ->
+                        tooltip.add(Component.translatable("machineryjs.tooltip.controller_slot", slotIdx)));
+            } else {
+                JeiSlotCompat.addInvisibleItems(builder, RecipeIngredientRole.CATALYST, stacks);
+            }
         }
 
         // 左侧输入区（最多 3×3 槽位）
@@ -156,7 +181,7 @@ public final class MultiblockRecipeJeiCategory extends AbstractJeiCategory<Recip
 
     @Override
     public void createRecipeExtras(IRecipeExtrasBuilder builder, RecipeHolder<MultiblockRecipe> holder, IFocusGroup focuses) {
-        builder.addAnimatedRecipeArrowWidget(holder.value().duration()).setPosition(70, 34);
+        builder.addAnimatedRecipeArrowWidget(holder.value().duration()).setPosition(70, 38);
     }
 
     @Override
@@ -175,6 +200,15 @@ public final class MultiblockRecipeJeiCategory extends AbstractJeiCategory<Recip
             PanelRenderer.drawSlotFrame(guiGraphics, 107 + (i % 3) * 18, 15 + (i / 3) * 18);
         }
 
+        // 若存在控制器槽位催化剂要求，在进度箭头上方绘制对应槽位框
+        int visibleCtrl = Math.min(2, recipe.controllerSlots().size());
+        if (visibleCtrl == 1) {
+            PanelRenderer.drawSlotFrame(guiGraphics, 73, 15);
+        } else if (visibleCtrl >= 2) {
+            PanelRenderer.drawSlotFrame(guiGraphics, 64, 15);
+            PanelRenderer.drawSlotFrame(guiGraphics, 82, 15);
+        }
+
         // 底部耗时与能量摘要
         String sec = String.format("%.1fs", recipe.duration() / 20.0);
         StringBuilder info = new StringBuilder(sec);
@@ -186,6 +220,22 @@ public final class MultiblockRecipeJeiCategory extends AbstractJeiCategory<Recip
         if (recipe.energyTotal() > 0) {
             info.append(" | ").append(GuiFluidRenderer.formatFe(recipe.energyTotal()));
         }
-        guiGraphics.drawString(font, info.toString(), 4, 74, 0x505050, false);
+        guiGraphics.drawString(font, info.toString(), 4, 73, 0x505050, false);
+
+        // 配方特殊条件说明行（由 .jeiInfo(...) 声明，支持中英混排自动换行，最多展示 2 行防止溢出）
+        if (!recipe.infoLines().isEmpty()) {
+            int remainingLines = 2;
+            int iy = 85;
+            for (String line : recipe.infoLines()) {
+                if (remainingLines <= 0) {
+                    break;
+                }
+                int drawn = TextWrapUtil.drawWrappedEllipsis(
+                        guiGraphics, font, Component.literal(line), 4, iy, WIDTH - 8, 10, 0x7A4B10, remainingLines
+                );
+                iy += drawn * 10;
+                remainingLines -= drawn;
+            }
+        }
     }
 }

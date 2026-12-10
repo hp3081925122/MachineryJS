@@ -66,6 +66,9 @@ public final class MachineryCommands {
                 controller.getStatus().name()
         ), false);
         if (controller.isFormed()) {
+            if (controller.getDefinition() != null && controller.getDefinition().getRepeatableLayer() != null) {
+                source.sendSuccess(() -> Component.literal("  repeatCount: " + controller.getRepeatCount()), false);
+            }
             for (PortRole role : PortRole.values()) {
                 int count = controller.getBoundPortPositions(role).size();
                 if (count > 0) {

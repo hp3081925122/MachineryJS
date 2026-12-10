@@ -57,6 +57,15 @@ public class ControllerScreen extends AbstractContainerScreen<ControllerMenu> {
                         btn -> HologramManager.toggle(menu.getControllerPos(), menu.getMachineId(), menu.getControllerFacing())
                 ).bounds(wx, wy, widget.width(), widget.height()).build());
 
+                case BUILD_BUTTON -> addRenderableWidget(Button.builder(
+                        Component.literal("B"),
+                        btn -> MachineryNetwork.sendControllerAction(
+                                menu.getControllerPos(),
+                                MachineryNetwork.C2SControllerActionPayload.ACTION_ASSIST_BUILD,
+                                ""
+                        )
+                ).bounds(wx, wy, widget.width(), widget.height()).build());
+
                 case CUSTOM_BUTTON -> addRenderableWidget(Button.builder(
                         Component.literal(widget.text()),
                         btn -> MachineryNetwork.sendControllerAction(
@@ -292,6 +301,7 @@ public class ControllerScreen extends AbstractContainerScreen<ControllerMenu> {
                                 ? "machineryjs.hologram.hide"
                                 : "machineryjs.hologram.show"
                 ));
+                case BUILD_BUTTON -> lines.add(Component.translatable("machineryjs.assist.button_tooltip"));
                 default -> {
                 }
             }

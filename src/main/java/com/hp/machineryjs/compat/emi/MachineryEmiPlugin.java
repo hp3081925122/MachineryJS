@@ -12,9 +12,13 @@ import dev.emi.emi.api.EmiPlugin;
 import dev.emi.emi.api.EmiRegistry;
 import dev.emi.emi.api.recipe.EmiRecipeCategory;
 import dev.emi.emi.api.stack.EmiStack;
+import dev.emi.emi.runtime.EmiReloadManager;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.RecipeHolder;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * MachineryJS 可选原生 EMI 插件（仅在安装 EMI 时由 EMI 扫描加载）。
@@ -31,8 +35,25 @@ public final class MachineryEmiPlugin implements EmiPlugin {
             EmiStack.of(Items.BLAST_FURNACE)
     );
 
+    private static volatile List<ClientMultiblockSnapshot> lastRegisteredSnapshots = List.of();
+    private static volatile boolean emiInitialized = false;
+
+    static {
+        // 若服务端多方块快照晚于 EMI 初始重载抵达或经 /reload 变更，自动触发一次 EMI 重载
+        MultiblockRegistry.addClientSyncListener(() -> {
+            if (!emiInitialized) {
+                return;
+            }
+            List<ClientMultiblockSnapshot> current = List.copyOf(MultiblockRegistry.getAllClientSnapshots());
+            if (!current.equals(lastRegisteredSnapshots)) {
+                EmiReloadManager.reload();
+            }
+        });
+    }
+
     @Override
     public void register(EmiRegistry registry) {
+        emiInitialized = true;
         registry.addCategory(STRUCTURE_CATEGORY);
         registry.addCategory(PROCESS_CATEGORY);
 
@@ -44,7 +65,9 @@ public final class MachineryEmiPlugin implements EmiPlugin {
 
         // 多方块结构定义经服务端同步抵达，使用延迟注册以兼容同步时序
         registry.addDeferredRecipes(consumer -> {
-            for (ClientMultiblockSnapshot snap : MultiblockRegistry.getAllClientSnapshots()) {
+            List<ClientMultiblockSnapshot> snapshots = new ArrayList<>(MultiblockRegistry.getAllClientSnapshots());
+            lastRegisteredSnapshots = List.copyOf(snapshots);
+            for (ClientMultiblockSnapshot snap : snapshots) {
                 consumer.accept(new MultiblockStructureEmiRecipe(STRUCTURE_CATEGORY, snap));
             }
         });

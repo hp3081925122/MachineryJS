@@ -1,15 +1,21 @@
 package com.hp.machineryjs.block;
 
 import com.hp.machineryjs.MachineryRegistries;
+import com.hp.machineryjs.blueprint.MultiblockAssistBuilder;
 import com.hp.machineryjs.kubejs.builder.ControllerBlockBuilder;
 import com.hp.machineryjs.network.MachineryNetwork;
 import com.hp.machineryjs.port.ControllerSpec;
 import dev.latvian.mods.kubejs.block.custom.BasicKubeBlock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -117,6 +123,37 @@ public class ControllerBlock extends BasicKubeBlock implements EntityBlock {
             return state.rotate(mirror.getRotation(state.getValue(FACING)));
         }
         return super.mirror(state, mirror);
+    }
+
+    @Override
+    public ItemInteractionResult useItemOn(
+            ItemStack stack,
+            BlockState state,
+            Level level,
+            BlockPos pos,
+            Player player,
+            InteractionHand hand,
+            BlockHitResult hit
+    ) {
+        // 手持任意方块对未成型控制器潜行右键：自动从背包消耗匹配方块辅助搭建多方块
+        if (hand == InteractionHand.MAIN_HAND && player.isSecondaryUseActive() && stack.getItem() instanceof BlockItem) {
+            if (state.hasProperty(FORMED) && state.getValue(FORMED)) {
+                return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+            }
+            if (level.isClientSide) {
+                return ItemInteractionResult.SUCCESS;
+            }
+            if (level instanceof ServerLevel serverLevel
+                    && player instanceof ServerPlayer serverPlayer
+                    && level.getBlockEntity(pos) instanceof ControllerBlockEntity controller) {
+                if (controller.isFormed()) {
+                    return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+                }
+                MultiblockAssistBuilder.assistBuild(serverLevel, serverPlayer, controller);
+                return ItemInteractionResult.CONSUME;
+            }
+        }
+        return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
     }
 
     @Override

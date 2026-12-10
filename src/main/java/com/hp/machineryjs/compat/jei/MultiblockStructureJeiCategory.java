@@ -46,7 +46,7 @@ public final class MultiblockStructureJeiCategory extends AbstractJeiCategory<Cl
     public static final int HEIGHT = 128;
     private static final int VIEW_X = 4;
     private static final int VIEW_Y = 14;
-    private static final int VIEW_W = 102;
+    private static final int VIEW_W = 94;
     private static final int VIEW_H = 82;
 
     public MultiblockStructureJeiCategory(IGuiHelper guiHelper) {
@@ -119,12 +119,17 @@ public final class MultiblockStructureJeiCategory extends AbstractJeiCategory<Cl
         // 顶部多方块标题
         TextWrapUtil.drawWrappedEllipsis(guiGraphics, font, recipe.displayName(), 4, 2, WIDTH - 8, 10, 0x303030, 1);
 
-        // 右侧仓室数量规则摘要
+        // 右侧仓室数量规则与可变叠层摘要
         int rx = VIEW_X + VIEW_W + 4;
         int ry = VIEW_Y;
         int rw = WIDTH - rx - 2;
         PanelRenderer.drawPanel(guiGraphics, rx, ry, rw, VIEW_H);
         int textY = ry + 4;
+        if (recipe.maxRepeat() > 1) {
+            Component repLine = Component.translatable("machineryjs.structure.repeatable", recipe.minRepeat(), recipe.maxRepeat());
+            int lines = TextWrapUtil.drawWrappedEllipsis(guiGraphics, font, repLine, rx + 3, textY, rw - 6, 9, 0x1D5E7A, 2);
+            textY += lines * 9 + 2;
+        }
         for (ClientMultiblockSnapshot.PortRuleSnapshot rule : recipe.portRules()) {
             if (textY + 18 > ry + VIEW_H) {
                 break;

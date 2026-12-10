@@ -243,7 +243,7 @@ public final class BlockMatcher {
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
-    private BlockState applyProperties(BlockState base) {
+    BlockState applyProperties(BlockState base) {
         BlockState current = base;
         for (Map.Entry<String, String> entry : requiredProperties.entrySet()) {
             Property prop = current.getBlock().getStateDefinition().getProperty(entry.getKey());

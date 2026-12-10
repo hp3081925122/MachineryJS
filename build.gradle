@@ -108,10 +108,13 @@ dependencies {
 
     // JEI 与 EMI 为可选软依赖，仅编译期与本地开发运行期注入，不写入 neoforge.mods.toml
     compileOnly "mezz.jei:jei-${minecraft_version}-neoforge-api:${jei_version}"
-    localRuntime "mezz.jei:jei-${minecraft_version}-neoforge:${jei_version}"
-
     compileOnly "dev.emi:emi-neoforge:${emi_version}:api"
     compileOnly "dev.emi:emi-neoforge:${emi_version}"
+    if (project.hasProperty('testEmi')) {
+        localRuntime "dev.emi:emi-neoforge:${emi_version}"
+    } else {
+        localRuntime "mezz.jei:jei-${minecraft_version}-neoforge:${jei_version}"
+    }
 
     // 保留模板内置的辅助开发依赖（Just Enough Characters 为客户端专用模组，runServer 时排除）
     if (!gradle.startParameter.taskNames.any { it.toLowerCase().contains('server') }) {

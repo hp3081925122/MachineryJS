@@ -67,7 +67,7 @@ public final class MultiblockSpatialIndex {
     }
 
     /**
-     * 响应区块加载或卸载：通知覆盖该区块的控制器及时切入 SUSPENDED 或恢复校验。
+     * 响应区块加载：通知覆盖该区块的控制器及时恢复校验。
      */
     public static void onChunkStateChanged(Level level, ChunkPos chunkPos) {
         if (level.isClientSide) {
@@ -84,6 +84,28 @@ public final class MultiblockSpatialIndex {
         for (BlockPos ctrlPos : candidates) {
             if (level.isLoaded(ctrlPos) && level.getBlockEntity(ctrlPos) instanceof ControllerBlockEntity controller) {
                 controller.markStructureDirty();
+            }
+        }
+    }
+
+    /**
+     * 响应区块卸载：即使控制器所在区块本身处于非 tick 边界态，也立即将已成型多方块切入 SUSPENDED 冻结保护。
+     */
+    public static void onChunkUnloaded(Level level, ChunkPos chunkPos) {
+        if (level.isClientSide) {
+            return;
+        }
+        DimensionIndex dim = DIMENSIONS.get(level.dimension());
+        if (dim == null) {
+            return;
+        }
+        Set<BlockPos> candidates = dim.getControllersInChunkRaw(chunkPos.toLong());
+        if (candidates == null || candidates.isEmpty()) {
+            return;
+        }
+        for (BlockPos ctrlPos : candidates) {
+            if (level.isLoaded(ctrlPos) && level.getBlockEntity(ctrlPos) instanceof ControllerBlockEntity controller) {
+                controller.onStructureChunkUnloaded();
             }
         }
     }

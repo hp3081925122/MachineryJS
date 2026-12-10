@@ -5,6 +5,7 @@ import com.hp.machineryjs.block.ControllerBlockEntity;
 import com.hp.machineryjs.block.FluidPortBlockEntity;
 import com.hp.machineryjs.block.PortBlockEntity;
 import com.hp.machineryjs.blueprint.ClientMultiblockSnapshot;
+import com.hp.machineryjs.blueprint.MultiblockAssistBuilder;
 import com.hp.machineryjs.blueprint.MultiblockRegistry;
 import com.hp.machineryjs.client.HologramManager;
 import com.hp.machineryjs.ui.ControllerMenu;
@@ -132,6 +133,10 @@ public final class MachineryNetwork {
                     controller.handleCustomButtonClick(payload.extraId());
                     controller.sendStateToPlayer(player);
                 }
+                case C2SControllerActionPayload.ACTION_ASSIST_BUILD -> {
+                    MultiblockAssistBuilder.assistBuild(player.serverLevel(), player, controller);
+                    controller.sendStateToPlayer(player);
+                }
                 default -> {
                 }
             }
@@ -204,6 +209,7 @@ public final class MachineryNetwork {
         public static final int ACTION_CYCLE_REDSTONE = 1;
         public static final int ACTION_FORCE_CHECK = 2;
         public static final int ACTION_CUSTOM_BUTTON = 3;
+        public static final int ACTION_ASSIST_BUILD = 4;
 
         public static final Type<C2SControllerActionPayload> TYPE = new Type<>(MachineryJS.id("controller_action"));
         public static final StreamCodec<RegistryFriendlyByteBuf, C2SControllerActionPayload> STREAM_CODEC = StreamCodec.composite(

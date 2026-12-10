@@ -2,6 +2,7 @@ package com.hp.machineryjs.kubejs.recipe;
 
 import com.hp.machineryjs.recipe.ChanceFluidOutput;
 import com.hp.machineryjs.recipe.ChanceItemOutput;
+import com.hp.machineryjs.recipe.ControllerSlotRequirement;
 import com.hp.machineryjs.recipe.SizedFluidInput;
 import com.hp.machineryjs.recipe.SizedItemInput;
 import dev.latvian.mods.kubejs.recipe.RecipeKey;
@@ -9,6 +10,7 @@ import dev.latvian.mods.kubejs.recipe.component.NumberComponent;
 import dev.latvian.mods.kubejs.recipe.component.StringComponent;
 import dev.latvian.mods.kubejs.recipe.schema.RecipeSchema;
 import dev.latvian.mods.kubejs.util.IntBounds;
+import net.minecraft.nbt.CompoundTag;
 
 import java.util.List;
 
@@ -30,6 +32,12 @@ public final class MachineryRecipeSchema {
             MachineryRecipeComponents.CHANCE_ITEM_OUTPUT.instance().asList().withBounds(IntBounds.OPTIONAL).outputKey("item_outputs").optional(List.of());
     public static final RecipeKey<List<ChanceFluidOutput>> FLUID_OUTPUTS =
             MachineryRecipeComponents.CHANCE_FLUID_OUTPUT.instance().asList().withBounds(IntBounds.OPTIONAL).outputKey("fluid_outputs").optional(List.of());
+    public static final RecipeKey<List<ControllerSlotRequirement>> CONTROLLER_SLOTS =
+            MachineryRecipeComponents.CONTROLLER_SLOT_REQ.instance().asList().withBounds(IntBounds.OPTIONAL).inputKey("controller_slots").optional(List.of());
+    public static final RecipeKey<CompoundTag> CUSTOM_DATA =
+            MachineryRecipeComponents.CUSTOM_DATA.instance().otherKey("data").optional(new CompoundTag());
+    public static final RecipeKey<List<String>> INFO_LINES =
+            StringComponent.STRING.instance().asList().withBounds(IntBounds.OPTIONAL).otherKey("info_lines").optional(List.of());
 
     public static final RecipeSchema SCHEMA = new RecipeSchema(
             MACHINE,
@@ -40,7 +48,10 @@ public final class MachineryRecipeSchema {
             ITEM_INPUTS,
             FLUID_INPUTS,
             ITEM_OUTPUTS,
-            FLUID_OUTPUTS
+            FLUID_OUTPUTS,
+            CONTROLLER_SLOTS,
+            CUSTOM_DATA,
+            INFO_LINES
     ).factory(MachineryKubeRecipe.FACTORY)
             .constructor(MACHINE)
             .uniqueId(MACHINE);

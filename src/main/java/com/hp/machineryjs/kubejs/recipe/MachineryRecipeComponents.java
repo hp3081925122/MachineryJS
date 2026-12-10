@@ -3,6 +3,7 @@ package com.hp.machineryjs.kubejs.recipe;
 import com.hp.machineryjs.MachineryJS;
 import com.hp.machineryjs.recipe.ChanceFluidOutput;
 import com.hp.machineryjs.recipe.ChanceItemOutput;
+import com.hp.machineryjs.recipe.ControllerSlotRequirement;
 import com.hp.machineryjs.recipe.SizedFluidInput;
 import com.hp.machineryjs.recipe.SizedItemInput;
 import dev.latvian.mods.kubejs.plugin.builtin.wrapper.IngredientWrapper;
@@ -18,6 +19,7 @@ import dev.latvian.mods.rhino.Context;
 import dev.latvian.mods.rhino.type.TypeInfo;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
 import net.minecraft.util.Mth;
@@ -28,11 +30,12 @@ import net.minecraft.world.level.material.Fluids;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.crafting.FluidIngredient;
 
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * MachineryJS 配方组件集合：支持数量前缀、概率简写（"2x mod:item @ 35%"）以及 KubeJS 原生 replaceInput / replaceOutput。
+ * MachineryJS 配方组件集合：支持数量前缀、概率简写（"2x mod:item @ 35%"）、控制器槽位要求、自定义数据以及 replaceInput / replaceOutput。
  */
 public final class MachineryRecipeComponents {
     private static final Pattern CHANCE_PATTERN = Pattern.compile("^(.+?)\\s+@\\s*(\\d+(?:\\.\\d+)?)\\s*(%?)\\s*$");
@@ -113,6 +116,35 @@ public final class MachineryRecipeComponents {
             }
     );
 
+    public static final RecipeComponentType<ControllerSlotRequirement> CONTROLLER_SLOT_REQ = RecipeComponentType.unit(
+            MachineryJS.id("controller_slot_requirement"),
+            type -> new SimpleRecipeComponent<>(type, ControllerSlotRequirement.CODEC, TypeInfo.of(ControllerSlotRequirement.class)) {
+                @Override
+                public boolean matches(RecipeMatchContext cx, ControllerSlotRequirement value, ReplacementMatchInfo match) {
+                    return match.match() instanceof ItemMatch itemMatch && itemMatch.matches(cx, value.ingredient(), match.exact());
+                }
+
+                @Override
+                public ControllerSlotRequirement replace(RecipeScriptContext cx, ControllerSlotRequirement original, ReplacementMatchInfo match, Object with) {
+                    if (!matches(cx, original, match)) {
+                        return original;
+                    }
+                    SizedItemInput parsed = parseItemInput(cx.cx(), with, 0.0F);
+                    return new ControllerSlotRequirement(original.slotIndex(), parsed.ingredient(), original.count());
+                }
+            }
+    );
+
+    public static final RecipeComponentType<CompoundTag> CUSTOM_DATA = RecipeComponentType.unit(
+            MachineryJS.id("custom_data"),
+            type -> new SimpleRecipeComponent<>(type, CompoundTag.CODEC, TypeInfo.of(CompoundTag.class)) {
+                @Override
+                public CompoundTag wrap(RecipeScriptContext cx, Object from) {
+                    return toCompoundTag(from);
+                }
+            }
+    );
+
     private MachineryRecipeComponents() {
     }
 
@@ -145,6 +177,11 @@ public final class MachineryRecipeComponents {
             throw new IllegalArgumentException("无效的物品输入原料：" + raw);
         }
         return new SizedItemInput(ingredient, count, chance);
+    }
+
+    public static ControllerSlotRequirement parseControllerSlotReq(Context cx, int slotIndex, Object raw) {
+        SizedItemInput parsed = parseItemInput(cx, raw, 0.0F);
+        return new ControllerSlotRequirement(slotIndex, parsed.ingredient(), parsed.count());
     }
 
     public static ChanceItemOutput parseItemOutput(Context cx, Object raw, Float fallbackChance) {
@@ -215,6 +252,48 @@ public final class MachineryRecipeComponents {
             throw new IllegalArgumentException("流体输出不能为 minecraft:empty");
         }
         return new ChanceFluidOutput(new FluidStack(fluid, Math.max(1, amount)), chance);
+    }
+
+    public static CompoundTag toCompoundTag(Object raw) {
+        if (raw instanceof CompoundTag tag) {
+            return tag.copy();
+        }
+        CompoundTag out = new CompoundTag();
+        if (raw instanceof Map<?, ?> map) {
+            mergeMapIntoTag(out, map);
+        }
+        return out;
+    }
+
+    public static void mergeMapIntoTag(CompoundTag target, Map<?, ?> map) {
+        for (Map.Entry<?, ?> entry : map.entrySet()) {
+            if (entry.getKey() == null || entry.getValue() == null) {
+                continue;
+            }
+            putValueIntoTag(target, String.valueOf(entry.getKey()), entry.getValue());
+        }
+    }
+
+    public static void putValueIntoTag(CompoundTag target, String key, Object val) {
+        if (key == null || key.isEmpty() || val == null) {
+            return;
+        }
+        if (val instanceof Boolean b) {
+            target.putBoolean(key, b);
+        } else if (val instanceof Integer i) {
+            target.putInt(key, i);
+        } else if (val instanceof Long l) {
+            target.putLong(key, l);
+        } else if (val instanceof Number n) {
+            double d = n.doubleValue();
+            if (d == Math.rint(d) && d >= Integer.MIN_VALUE && d <= Integer.MAX_VALUE) {
+                target.putInt(key, (int) d);
+            } else {
+                target.putDouble(key, d);
+            }
+        } else {
+            target.putString(key, String.valueOf(val));
+        }
     }
 
     private static float parseChanceNumber(String numText, boolean percent) {

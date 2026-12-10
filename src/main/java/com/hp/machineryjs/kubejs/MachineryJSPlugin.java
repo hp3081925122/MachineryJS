@@ -56,6 +56,8 @@ public class MachineryJSPlugin implements KubeJSPlugin {
         registry.register(MachineryRecipeComponents.SIZED_FLUID_INPUT);
         registry.register(MachineryRecipeComponents.CHANCE_ITEM_OUTPUT);
         registry.register(MachineryRecipeComponents.CHANCE_FLUID_OUTPUT);
+        registry.register(MachineryRecipeComponents.CONTROLLER_SLOT_REQ);
+        registry.register(MachineryRecipeComponents.CUSTOM_DATA);
     }
 
     @Override

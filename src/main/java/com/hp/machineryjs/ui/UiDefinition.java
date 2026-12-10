@@ -49,6 +49,7 @@ public record UiDefinition(
         IMAGE,
         REDSTONE_BUTTON,
         PREVIEW_BUTTON,
+        BUILD_BUTTON,
         CUSTOM_BUTTON,
         CONTROLLER_SLOT,
         PLAYER_INVENTORY
@@ -157,6 +158,10 @@ public record UiDefinition(
             return new WidgetSpec(WidgetType.PREVIEW_BUTTON, x, y, 18, 18, 0, 0, 0, 0, false, "", "", null);
         }
 
+        public static WidgetSpec buildButton(int x, int y) {
+            return new WidgetSpec(WidgetType.BUILD_BUTTON, x, y, 18, 18, 0, 0, 0, 0, false, "", "", null);
+        }
+
         public static WidgetSpec customButton(String id, int x, int y, int w, int h, String label) {
             return new WidgetSpec(WidgetType.CUSTOM_BUTTON, x, y, w, h, 0, 0, 0, 0, false, label, id, null);
         }
@@ -199,23 +204,24 @@ public record UiDefinition(
     public static UiDefinition createDefault(int controllerSlots) {
         java.util.ArrayList<WidgetSpec> list = new java.util.ArrayList<>();
         // 左侧竖向能量条
-        list.add(WidgetSpec.energyBar(10, 20, 14, 58, null, false));
+        list.add(WidgetSpec.energyBar(10, 20, 14, 70, null, false));
         // 中部运行进度条与错块/状态面板
-        list.add(WidgetSpec.progressBar(32, 22, 114, 14, null, FillDirection.RIGHT));
-        list.add(WidgetSpec.errorPanel(32, 40, 114, 42));
-        // 右侧状态灯、红石模式按钮与全息投影开关
-        list.add(WidgetSpec.statusIndicator(154, 20));
-        list.add(WidgetSpec.redstoneButton(150, 38));
-        list.add(WidgetSpec.previewButton(150, 60));
-        // 若控制器配置了自带槽位（如升级卡槽），自动排在底部横排
-        int invY = 92;
+        list.add(WidgetSpec.progressBar(32, 20, 114, 14, null, FillDirection.RIGHT));
+        list.add(WidgetSpec.errorPanel(32, 38, 114, 52));
+        // 右侧状态灯、红石模式、全息投影与背包辅助搭建按钮
+        list.add(WidgetSpec.statusIndicator(154, 18));
+        list.add(WidgetSpec.redstoneButton(150, 34));
+        list.add(WidgetSpec.previewButton(150, 54));
+        list.add(WidgetSpec.buildButton(150, 74));
+        // 若控制器配置了自带槽位（如升级卡/编程电路槽），自动排在中部下方横排
+        int invY = 98;
         if (controllerSlots > 0) {
             int count = Math.min(controllerSlots, 9);
             int startX = 8 + (162 - count * 18) / 2;
             for (int i = 0; i < count; i++) {
-                list.add(WidgetSpec.controllerSlot(i, startX + i * 18, 86));
+                list.add(WidgetSpec.controllerSlot(i, startX + i * 18, 95));
             }
-            invY = 110;
+            invY = 117;
         }
         list.add(WidgetSpec.playerInventory(8, invY));
         return new UiDefinition(176, invY + 84, null, 176, invY + 84, list);

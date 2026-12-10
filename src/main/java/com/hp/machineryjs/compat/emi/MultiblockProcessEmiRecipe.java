@@ -5,6 +5,7 @@ import com.hp.machineryjs.blueprint.MultiblockRegistry;
 import com.hp.machineryjs.client.GuiFluidRenderer;
 import com.hp.machineryjs.recipe.ChanceFluidOutput;
 import com.hp.machineryjs.recipe.ChanceItemOutput;
+import com.hp.machineryjs.recipe.ControllerSlotRequirement;
 import com.hp.machineryjs.recipe.MultiblockRecipe;
 import com.hp.machineryjs.recipe.SizedFluidInput;
 import com.hp.machineryjs.recipe.SizedItemInput;
@@ -12,13 +13,19 @@ import dev.emi.emi.api.recipe.EmiRecipe;
 import dev.emi.emi.api.recipe.EmiRecipeCategory;
 import dev.emi.emi.api.stack.EmiIngredient;
 import dev.emi.emi.api.stack.EmiStack;
+import dev.emi.emi.api.widget.Bounds;
+import dev.emi.emi.api.widget.Widget;
 import dev.emi.emi.api.widget.WidgetHolder;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.neoforged.neoforge.fluids.FluidStack;
+import org.hp.hpslib.render.TextWrapUtil;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -29,7 +36,8 @@ import java.util.List;
  */
 public final class MultiblockProcessEmiRecipe implements EmiRecipe {
     private static final int WIDTH = 166;
-    private static final int HEIGHT = 88;
+    private static final int BASE_HEIGHT = 80;
+    private static final int INFO_HEIGHT = 98;
 
     private final EmiRecipeCategory category;
     private final RecipeHolder<MultiblockRecipe> holder;
@@ -46,6 +54,10 @@ public final class MultiblockProcessEmiRecipe implements EmiRecipe {
         ResourceLocation ctrlId = snap != null ? snap.controllerBlockId() : recipe.machineId();
         if (BuiltInRegistries.BLOCK.containsKey(ctrlId)) {
             catalysts.add(EmiStack.of(new ItemStack(BuiltInRegistries.BLOCK.get(ctrlId))));
+        }
+
+        for (ControllerSlotRequirement req : recipe.controllerSlots()) {
+            catalysts.add(EmiIngredient.of(req.ingredient(), req.count()));
         }
 
         for (SizedItemInput in : recipe.itemInputs()) {
@@ -108,7 +120,7 @@ public final class MultiblockProcessEmiRecipe implements EmiRecipe {
 
     @Override
     public int getDisplayHeight() {
-        return HEIGHT;
+        return holder.value().infoLines().isEmpty() ? BASE_HEIGHT : INFO_HEIGHT;
     }
 
     @Override
@@ -121,7 +133,7 @@ public final class MultiblockProcessEmiRecipe implements EmiRecipe {
         MultiblockRecipe recipe = holder.value();
         ClientMultiblockSnapshot snap = MultiblockRegistry.getClientById(recipe.machineId());
         Component title = snap != null ? snap.displayName() : Component.literal(recipe.machineId().getPath());
-        widgets.addText(title, 4, 3, 0x303030, false);
+        widgets.addText(title, 4, 1, 0x303030, false);
 
         List<EmiIngredient> displayInputs = new ArrayList<>();
         for (SizedItemInput in : recipe.itemInputs()) {
@@ -136,13 +148,24 @@ public final class MultiblockProcessEmiRecipe implements EmiRecipe {
         }
 
         for (int i = 0; i < Math.min(9, displayInputs.size()); i++) {
-            widgets.addSlot(displayInputs.get(i), 3 + (i % 3) * 18, 15 + (i / 3) * 18);
+            widgets.addSlot(displayInputs.get(i), 3 + (i % 3) * 18, 12 + (i / 3) * 18);
         }
 
-        widgets.addFillingArrow(70, 34, recipe.duration() * 50);
+        // 控制器槽位催化剂展示在进度箭头上方
+        List<ControllerSlotRequirement> ctrlSlots = recipe.controllerSlots();
+        int visibleCtrl = Math.min(2, ctrlSlots.size());
+        for (int i = 0; i < visibleCtrl; i++) {
+            ControllerSlotRequirement req = ctrlSlots.get(i);
+            int sx = visibleCtrl == 1 ? 73 : (64 + i * 18);
+            widgets.addSlot(EmiIngredient.of(req.ingredient(), req.count()), sx, 12)
+                    .catalyst(true)
+                    .appendTooltip(Component.translatable("machineryjs.tooltip.controller_slot", req.slotIndex()));
+        }
+
+        widgets.addFillingArrow(70, 35, recipe.duration() * 50);
 
         for (int i = 0; i < Math.min(9, outputs.size()); i++) {
-            widgets.addSlot(outputs.get(i), 107 + (i % 3) * 18, 15 + (i / 3) * 18).recipeContext(this);
+            widgets.addSlot(outputs.get(i), 107 + (i % 3) * 18, 12 + (i / 3) * 18).recipeContext(this);
         }
 
         StringBuilder info = new StringBuilder(String.format("%.1fs", recipe.duration() / 20.0));
@@ -154,6 +177,33 @@ public final class MultiblockProcessEmiRecipe implements EmiRecipe {
         if (recipe.energyTotal() > 0) {
             info.append(" | ").append(GuiFluidRenderer.formatFe(recipe.energyTotal()));
         }
-        widgets.addText(Component.literal(info.toString()), 4, 74, 0x505050, false);
+        widgets.addText(Component.literal(info.toString()), 4, 68, 0x505050, false);
+
+        if (!recipe.infoLines().isEmpty()) {
+            List<String> lines = recipe.infoLines();
+            widgets.add(new Widget() {
+                @Override
+                public Bounds getBounds() {
+                    return new Bounds(4, 79, WIDTH - 8, 19);
+                }
+
+                @Override
+                public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float delta) {
+                    Font font = Minecraft.getInstance().font;
+                    int remaining = 2;
+                    int iy = 79;
+                    for (String line : lines) {
+                        if (remaining <= 0) {
+                            break;
+                        }
+                        int drawn = TextWrapUtil.drawWrappedEllipsis(
+                                guiGraphics, font, Component.literal(line), 4, iy, WIDTH - 8, 9, 0x7A4B10, remaining
+                        );
+                        iy += drawn * 9;
+                        remaining -= drawn;
+                    }
+                }
+            });
+        }
     }
 }

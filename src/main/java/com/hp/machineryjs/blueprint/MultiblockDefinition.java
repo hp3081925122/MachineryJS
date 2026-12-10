@@ -29,29 +29,36 @@ public final class MultiblockDefinition {
     private final int workingTickInterval;
     private final int fallbackCheckInterval;
     private final int baseParallel;
+    private final @Nullable RepeatableLayerSpec repeatableLayer;
+    private final EnergyLossPolicy energyLossPolicy;
+    private final @Nullable WorkingSoundSpec workingSound;
     private final @Nullable UiDefinition uiDefinition;
     private final MultiblockHooks hooks;
 
     private final int minX, maxX, minY, maxY, minZ, maxZ;
-    private final Map<Direction, List<BlockPos>> rotatedOffsets;
+    private final int boundsMinY, boundsMaxY;
+    private final Map<Integer, List<PatternCell>> cellsByRepeat;
+    private final Map<Integer, Map<Direction, List<BlockPos>>> rotatedOffsetsByRepeat;
 
     public MultiblockDefinition(
             ResourceLocation id,
             ResourceLocation controllerBlockId,
             @Nullable Component customDisplayName,
-            List<PatternCell> cells,
+            List<PatternCell> baseCells,
             Map<PortRole, PortConstraint> portConstraints,
             boolean allowSharedPorts,
             int workingTickInterval,
             int fallbackCheckInterval,
             int baseParallel,
+            @Nullable RepeatableLayerSpec repeatableLayer,
+            @Nullable EnergyLossPolicy energyLossPolicy,
+            @Nullable WorkingSoundSpec workingSound,
             @Nullable UiDefinition uiDefinition,
             MultiblockHooks hooks
     ) {
         this.id = id;
         this.controllerBlockId = controllerBlockId;
         this.customDisplayName = customDisplayName;
-        this.cells = List.copyOf(cells);
         Map<PortRole, PortConstraint> constraintsCopy = new EnumMap<>(PortRole.class);
         if (portConstraints != null) {
             constraintsCopy.putAll(portConstraints);
@@ -61,8 +68,29 @@ public final class MultiblockDefinition {
         this.workingTickInterval = Math.max(1, workingTickInterval);
         this.fallbackCheckInterval = Math.max(20, fallbackCheckInterval);
         this.baseParallel = Math.max(1, baseParallel);
+        this.repeatableLayer = repeatableLayer;
+        this.energyLossPolicy = energyLossPolicy == null ? EnergyLossPolicy.PAUSE : energyLossPolicy;
+        this.workingSound = workingSound;
         this.uiDefinition = uiDefinition;
         this.hooks = hooks == null ? MultiblockHooks.EMPTY : hooks;
+
+        List<PatternCell> immutableBase = List.copyOf(baseCells);
+        Map<Integer, List<PatternCell>> byRepeat = new java.util.LinkedHashMap<>();
+        Map<Integer, Map<Direction, List<BlockPos>>> offsetsByRepeat = new java.util.LinkedHashMap<>();
+        if (repeatableLayer == null) {
+            byRepeat.put(1, immutableBase);
+            offsetsByRepeat.put(1, buildRotatedMap(immutableBase));
+            this.cells = immutableBase;
+        } else {
+            for (int k = repeatableLayer.minRepeat(); k <= repeatableLayer.maxRepeat(); k++) {
+                List<PatternCell> expanded = expandCells(immutableBase, repeatableLayer, k);
+                byRepeat.put(k, expanded);
+                offsetsByRepeat.put(k, buildRotatedMap(expanded));
+            }
+            this.cells = byRepeat.get(repeatableLayer.minRepeat());
+        }
+        this.cellsByRepeat = Collections.unmodifiableMap(byRepeat);
+        this.rotatedOffsetsByRepeat = Collections.unmodifiableMap(offsetsByRepeat);
 
         int lx = 0, ux = 0, ly = 0, uy = 0, lz = 0, uz = 0;
         for (PatternCell cell : this.cells) {
@@ -80,15 +108,60 @@ public final class MultiblockDefinition {
         this.minZ = lz;
         this.maxZ = uz;
 
+        int bMinY = ly;
+        int bMaxY = uy;
+        if (repeatableLayer != null) {
+            for (PatternCell cell : this.cellsByRepeat.get(repeatableLayer.maxRepeat())) {
+                bMinY = Math.min(bMinY, cell.relY());
+                bMaxY = Math.max(bMaxY, cell.relY());
+            }
+        }
+        this.boundsMinY = bMinY;
+        this.boundsMaxY = bMaxY;
+    }
+
+    private static List<PatternCell> expandCells(List<PatternCell> baseCells, RepeatableLayerSpec spec, int repeatCount) {
+        int extra = repeatCount - 1;
+        int targetRelY = spec.layerRelY();
+        List<PatternCell> out = new ArrayList<>(baseCells.size() + Math.max(0, extra) * 16);
+        if (targetRelY > 0) {
+            for (PatternCell cell : baseCells) {
+                if (cell.relY() < targetRelY) {
+                    out.add(cell);
+                } else if (cell.relY() == targetRelY) {
+                    for (int copy = 0; copy < repeatCount; copy++) {
+                        out.add(new PatternCell(cell.relX(), targetRelY + copy, cell.relZ(), cell.symbol(), cell.controllerCell(), cell.matcher()));
+                    }
+                } else {
+                    out.add(new PatternCell(cell.relX(), cell.relY() + extra, cell.relZ(), cell.symbol(), cell.controllerCell(), cell.matcher()));
+                }
+            }
+        } else {
+            for (PatternCell cell : baseCells) {
+                if (cell.relY() > targetRelY) {
+                    out.add(cell);
+                } else if (cell.relY() == targetRelY) {
+                    for (int copy = 0; copy < repeatCount; copy++) {
+                        out.add(new PatternCell(cell.relX(), targetRelY - copy, cell.relZ(), cell.symbol(), cell.controllerCell(), cell.matcher()));
+                    }
+                } else {
+                    out.add(new PatternCell(cell.relX(), cell.relY() - extra, cell.relZ(), cell.symbol(), cell.controllerCell(), cell.matcher()));
+                }
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    private static Map<Direction, List<BlockPos>> buildRotatedMap(List<PatternCell> cellList) {
         Map<Direction, List<BlockPos>> map = new EnumMap<>(Direction.class);
         for (Direction dir : Direction.Plane.HORIZONTAL) {
-            List<BlockPos> offsets = new ArrayList<>(this.cells.size());
-            for (PatternCell cell : this.cells) {
+            List<BlockPos> offsets = new ArrayList<>(cellList.size());
+            for (PatternCell cell : cellList) {
                 offsets.add(PatternCell.toWorldOffset(cell.relX(), cell.relY(), cell.relZ(), dir));
             }
             map.put(dir, List.copyOf(offsets));
         }
-        this.rotatedOffsets = Collections.unmodifiableMap(map);
+        return Collections.unmodifiableMap(map);
     }
 
     public ResourceLocation getId() {
@@ -135,6 +208,33 @@ public final class MultiblockDefinition {
     }
 
     @Nullable
+    public RepeatableLayerSpec getRepeatableLayer() {
+        return repeatableLayer;
+    }
+
+    public EnergyLossPolicy getEnergyLossPolicy() {
+        return energyLossPolicy;
+    }
+
+    @Nullable
+    public WorkingSoundSpec getWorkingSound() {
+        return workingSound;
+    }
+
+    public List<PatternCell> getCellsForRepeat(int repeatCount) {
+        return cellsByRepeat.getOrDefault(repeatCount, cells);
+    }
+
+    public List<BlockPos> getRotatedOffsetsForRepeat(int repeatCount, Direction facing) {
+        Direction horizontal = facing.getAxis().isHorizontal() ? facing : Direction.SOUTH;
+        Map<Direction, List<BlockPos>> map = rotatedOffsetsByRepeat.get(repeatCount);
+        if (map == null) {
+            map = rotatedOffsetsByRepeat.values().iterator().next();
+        }
+        return map.getOrDefault(horizontal, map.get(Direction.SOUTH));
+    }
+
+    @Nullable
     public UiDefinition getUiDefinition() {
         return uiDefinition;
     }
@@ -172,16 +272,16 @@ public final class MultiblockDefinition {
     }
 
     public List<BlockPos> getRotatedOffsets(Direction facing) {
-        Direction horizontal = facing.getAxis().isHorizontal() ? facing : Direction.SOUTH;
-        return rotatedOffsets.getOrDefault(horizontal, rotatedOffsets.get(Direction.SOUTH));
+        int defaultKey = repeatableLayer == null ? 1 : repeatableLayer.minRepeat();
+        return getRotatedOffsetsForRepeat(defaultKey, facing);
     }
 
     /**
-     * 计算指定控制器位置与朝向对应的世界包围盒端点（minPos, maxPos）。
+     * 计算指定控制器位置与朝向对应的世界包围盒端点（包含可变层数最大高度，确保空间索引完整监听叠层变化）。
      */
     public WorldBounds getWorldBounds(BlockPos controllerPos, Direction facing) {
-        BlockPos c1 = controllerPos.offset(PatternCell.toWorldOffset(minX, minY, minZ, facing));
-        BlockPos c2 = controllerPos.offset(PatternCell.toWorldOffset(maxX, maxY, maxZ, facing));
+        BlockPos c1 = controllerPos.offset(PatternCell.toWorldOffset(minX, boundsMinY, minZ, facing));
+        BlockPos c2 = controllerPos.offset(PatternCell.toWorldOffset(maxX, boundsMaxY, maxZ, facing));
         return new WorldBounds(
                 Math.min(c1.getX(), c2.getX()),
                 Math.min(c1.getY(), c2.getY()),

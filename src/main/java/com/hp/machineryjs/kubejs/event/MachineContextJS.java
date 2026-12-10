@@ -83,6 +83,13 @@ public final class MachineContextJS {
         return controller.getCurrentParallel();
     }
 
+    /**
+     * 获取当前已成型可变层数多方块的实际匹配叠层数（非可变层机器恒为 1）。
+     */
+    public int getRepeatCount() {
+        return controller.getRepeatCount();
+    }
+
     @Nullable
     public MultiblockRecipe getRecipe() {
         return recipe;
@@ -91,6 +98,21 @@ public final class MachineContextJS {
     @Nullable
     public ResourceLocation getRecipeId() {
         return recipeId;
+    }
+
+    /**
+     * 读取当前配方通过 .data({...}) 附加的自定义元数据键值表（便于通用 beforeRecipe 按配方门槛校验）。
+     */
+    public Map<String, Object> getRecipeData() {
+        return recipe != null ? recipe.getDataMap() : Map.of();
+    }
+
+    @Nullable
+    public Object getRecipeData(String key) {
+        if (recipe == null || key == null) {
+            return null;
+        }
+        return recipe.getDataMap().get(key);
     }
 
     /**

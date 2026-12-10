@@ -30,7 +30,7 @@ import java.util.Map;
  */
 public final class MultiblockStructureEmiRecipe implements EmiRecipe {
     private static final int WIDTH = 166;
-    private static final int HEIGHT = 128;
+    private static final int HEIGHT = 100;
 
     private final EmiRecipeCategory category;
     private final ClientMultiblockSnapshot snapshot;
@@ -102,7 +102,7 @@ public final class MultiblockStructureEmiRecipe implements EmiRecipe {
 
         int maxSlots = Math.min(9, inputs.size());
         for (int i = 0; i < maxSlots; i++) {
-            widgets.addSlot(inputs.get(i), 2 + i * 18, 106);
+            widgets.addSlot(inputs.get(i), 2 + i * 18, 81);
         }
     }
 
@@ -118,42 +118,47 @@ public final class MultiblockStructureEmiRecipe implements EmiRecipe {
 
         @Override
         public Bounds getBounds() {
-            return new Bounds(0, 0, WIDTH, 104);
+            return new Bounds(0, 0, WIDTH, 80);
         }
 
         @Override
         public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float delta) {
             Font font = Minecraft.getInstance().font;
-            TextWrapUtil.drawWrappedEllipsis(guiGraphics, font, snapshot.displayName(), 4, 2, WIDTH - 8, 10, 0x303030, 1);
+            TextWrapUtil.drawWrappedEllipsis(guiGraphics, font, snapshot.displayName(), 4, 1, WIDTH - 8, 9, 0x303030, 1);
 
-            int vx = 4, vy = 14, vw = 102, vh = 82;
+            int vx = 2, vy = 11, vw = 94, vh = 67;
             PanelRenderer.drawPanel(guiGraphics, vx, vy, vw, vh);
             yaw = (yaw + delta * 0.45F) % 360.0F;
-            Multiblock3DRenderer.render(guiGraphics, snapshot, vx + 2, vy + 2, vw - 4, vh - 14, yaw, pitch, layerIndex);
+            Multiblock3DRenderer.render(guiGraphics, snapshot, vx + 2, vy + 2, vw - 4, vh - 13, yaw, pitch, layerIndex);
 
             Component layerText = layerIndex < 0
                     ? Component.translatable("machineryjs.hologram.layer_all")
                     : Component.translatable("machineryjs.hologram.layer_single", layerIndex + 1, snapshot.layerCount());
-            guiGraphics.drawString(font, layerText, vx + 4, vy + vh - 11, 0x505050, false);
+            guiGraphics.drawString(font, layerText, vx + 4, vy + vh - 10, 0x505050, false);
 
             int rx = vx + vw + 4;
             int rw = WIDTH - rx - 2;
             PanelRenderer.drawPanel(guiGraphics, rx, vy, rw, vh);
-            int ty = vy + 4;
+            int ty = vy + 3;
+            if (snapshot.maxRepeat() > 1) {
+                Component repLine = Component.translatable("machineryjs.structure.repeatable", snapshot.minRepeat(), snapshot.maxRepeat());
+                int lines = TextWrapUtil.drawWrappedEllipsis(guiGraphics, font, repLine, rx + 3, ty, rw - 6, 9, 0x1D5E7A, 2);
+                ty += lines * 9 + 1;
+            }
             for (ClientMultiblockSnapshot.PortRuleSnapshot rule : snapshot.portRules()) {
-                if (ty + 18 > vy + vh) {
+                if (ty + 17 > vy + vh) {
                     break;
                 }
                 String maxStr = rule.maxCount() >= 999 ? "+" : String.valueOf(rule.maxCount());
                 Component line = Component.literal(rule.role().getDisplayName().getString() + " " + rule.minCount() + "~" + maxStr);
                 int lines = TextWrapUtil.drawWrappedEllipsis(guiGraphics, font, line, rx + 3, ty, rw - 6, 9, 0x404040, 2);
-                ty += lines * 9 + 2;
+                ty += lines * 9 + 1;
             }
         }
 
         @Override
         public boolean mouseClicked(int mouseX, int mouseY, int button) {
-            if (mouseX >= 4 && mouseX < 106 && mouseY >= 14 && mouseY < 96 && snapshot.layerCount() > 1) {
+            if (mouseX >= 2 && mouseX < 96 && mouseY >= 11 && mouseY < 78 && snapshot.layerCount() > 1) {
                 int delta = button == 1 ? -1 : 1;
                 layerIndex = Math.floorMod(layerIndex + 1 + delta, snapshot.layerCount() + 1) - 1;
                 return true;

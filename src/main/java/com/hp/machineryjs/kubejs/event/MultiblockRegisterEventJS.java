@@ -2,10 +2,13 @@ package com.hp.machineryjs.kubejs.event;
 
 import com.hp.machineryjs.MachineryJS;
 import com.hp.machineryjs.blueprint.BlockMatcher;
+import com.hp.machineryjs.blueprint.EnergyLossPolicy;
 import com.hp.machineryjs.blueprint.MultiblockDefinition;
 import com.hp.machineryjs.blueprint.MultiblockHooks;
 import com.hp.machineryjs.blueprint.PatternCell;
 import com.hp.machineryjs.blueprint.PortConstraint;
+import com.hp.machineryjs.blueprint.RepeatableLayerSpec;
+import com.hp.machineryjs.blueprint.WorkingSoundSpec;
 import com.hp.machineryjs.port.MachineryBlockRegistry;
 import com.hp.machineryjs.port.PortRole;
 import com.hp.machineryjs.ui.UiDefinition;
@@ -153,6 +156,11 @@ public final class MultiblockRegisterEventJS implements KubeEvent {
         private int workingTickInterval = 10;
         private int fallbackCheckInterval = 100;
         private int baseParallel = 1;
+        private int repeatableLayerIndex = -1;
+        private int repeatableMin = 1;
+        private int repeatableMax = 1;
+        private EnergyLossPolicy energyLossPolicy = EnergyLossPolicy.PAUSE;
+        private @Nullable WorkingSoundSpec workingSound;
         private @Nullable UiBuilderJS uiBuilder;
 
         private @Nullable Consumer<MachineContextJS> onForm;
@@ -292,6 +300,52 @@ public final class MultiblockRegisterEventJS implements KubeEvent {
             return this;
         }
 
+        /**
+         * 指定蓝图中某一层（0 为最底层，不可包含控制器符号）可按 [minRepeat, maxRepeat] 纵向叠层。
+         */
+        public MachineBuilderJS repeatableLayer(int layerIndex, int minRepeat, int maxRepeat) {
+            if (layerIndex < 0) {
+                throw new IllegalArgumentException("多方块 '" + id + "' 的可重复层下标不能为负数：" + layerIndex);
+            }
+            if (minRepeat < 1 || maxRepeat < minRepeat || maxRepeat > RepeatableLayerSpec.MAX_ALLOWED_REPEAT) {
+                throw new IllegalArgumentException(
+                        "多方块 '" + id + "' 的叠层区间无效：[" + minRepeat + ", " + maxRepeat + "]（允许范围 1~" + RepeatableLayerSpec.MAX_ALLOWED_REPEAT + "）"
+                );
+            }
+            this.repeatableLayerIndex = layerIndex;
+            this.repeatableMin = minRepeat;
+            this.repeatableMax = maxRepeat;
+            return this;
+        }
+
+        /**
+         * 配置运行中供电不足时的进度策略：'pause'（默认暂停）/ 'decay'（缓慢退进度）/ 'reset'（进度归零）。
+         */
+        public MachineBuilderJS onEnergyLoss(String policy) {
+            this.energyLossPolicy = EnergyLossPolicy.parseOrThrow(policy);
+            return this;
+        }
+
+        /**
+         * 配置工作期间自动循环播放的音效简写。
+         */
+        public MachineBuilderJS workingSound(String soundId) {
+            return workingSound(soundId, 0.6F, 1.0F, 20);
+        }
+
+        public MachineBuilderJS workingSound(String soundId, float volume, float pitch) {
+            return workingSound(soundId, volume, pitch, 20);
+        }
+
+        public MachineBuilderJS workingSound(String soundId, float volume, float pitch, int intervalTicks) {
+            ResourceLocation loc = ResourceLocation.tryParse(soundId == null ? "" : soundId.trim());
+            if (loc == null) {
+                throw new IllegalArgumentException("多方块 '" + id + "' 的工作音效 ID 无效：" + soundId);
+            }
+            this.workingSound = new WorkingSoundSpec(loc, volume, pitch, intervalTicks);
+            return this;
+        }
+
         public MachineBuilderJS ui(Consumer<UiBuilderJS> configurer) {
             UiBuilderJS builder = new UiBuilderJS();
             configurer.accept(builder);
@@ -422,6 +476,21 @@ public final class MultiblockRegisterEventJS implements KubeEvent {
                 }
             }
 
+            RepeatableLayerSpec repeatableSpec = null;
+            if (repeatableLayerIndex >= 0) {
+                if (repeatableLayerIndex >= layers.size()) {
+                    throw new IllegalArgumentException(
+                            "多方块 '" + id + "' 的可重复层下标 " + repeatableLayerIndex + " 超出蓝图总层数 " + layers.size()
+                    );
+                }
+                if (repeatableLayerIndex == ctrlLayer) {
+                    throw new IllegalArgumentException(
+                            "多方块 '" + id + "' 的可重复层不能是控制器所在层（第 " + ctrlLayer + " 层）"
+                    );
+                }
+                repeatableSpec = new RepeatableLayerSpec(repeatableLayerIndex - ctrlLayer, repeatableMin, repeatableMax);
+            }
+
             UiDefinition ui = uiBuilder != null ? uiBuilder.buildDefinition() : null;
             MultiblockHooks hooks = new MultiblockHooks(
                     onForm,
@@ -446,6 +515,9 @@ public final class MultiblockRegisterEventJS implements KubeEvent {
                     workingTickInterval,
                     fallbackCheckInterval,
                     baseParallel,
+                    repeatableSpec,
+                    energyLossPolicy,
+                    workingSound,
                     ui,
                     hooks
             );

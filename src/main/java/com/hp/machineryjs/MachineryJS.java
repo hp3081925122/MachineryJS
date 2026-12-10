@@ -1,23 +1,32 @@
 package com.hp.machineryjs;
 
+import com.hp.machineryjs.block.ControllerBlock;
+import com.hp.machineryjs.block.ControllerBlockEntity;
 import com.hp.machineryjs.blueprint.MultiblockSpatialIndex;
 import com.hp.machineryjs.network.MachineryNetwork;
 import com.hp.machineryjs.port.MachineryBlockRegistry;
 import com.hp.machineryjs.port.PortRole;
 import com.mojang.logging.LogUtils;
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.common.util.TriState;
 import net.neoforged.neoforge.event.BlockEntityTypeAddBlocksEvent;
 import net.neoforged.neoforge.event.OnDatapackSyncEvent;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
@@ -45,6 +54,7 @@ public class MachineryJS {
         gameBus.addListener(this::onBlockPlace);
         gameBus.addListener(this::onBlockBreak);
         gameBus.addListener(this::onNeighborNotify);
+        gameBus.addListener(this::onRightClickBlock);
         gameBus.addListener(this::onChunkLoad);
         gameBus.addListener(this::onChunkUnload);
         gameBus.addListener(this::onLevelUnload);
@@ -97,6 +107,32 @@ public class MachineryJS {
         }
     }
 
+    private void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
+        if (event.getHand() != InteractionHand.MAIN_HAND) {
+            return;
+        }
+        Player player = event.getEntity();
+        if (!player.isSecondaryUseActive() || !(event.getItemStack().getItem() instanceof BlockItem)) {
+            return;
+        }
+        Level level = event.getLevel();
+        BlockPos pos = event.getPos();
+        BlockState state = level.getBlockState(pos);
+        if (!(state.getBlock() instanceof ControllerBlock)) {
+            return;
+        }
+        // 已成型控制器保留原版潜行贴方块体验；未成型时绕过原版潜行跳过 useItemOn 逻辑，进入背包辅助搭建
+        if (state.hasProperty(ControllerBlock.FORMED) && state.getValue(ControllerBlock.FORMED)) {
+            return;
+        }
+        if (!level.isClientSide
+                && level.getBlockEntity(pos) instanceof ControllerBlockEntity controller
+                && controller.isFormed()) {
+            return;
+        }
+        event.setUseBlock(TriState.TRUE);
+    }
+
     private void onChunkLoad(ChunkEvent.Load event) {
         if (event.getLevel() instanceof Level level && !level.isClientSide) {
             MultiblockSpatialIndex.onChunkStateChanged(level, event.getChunk().getPos());
@@ -105,7 +141,7 @@ public class MachineryJS {
 
     private void onChunkUnload(ChunkEvent.Unload event) {
         if (event.getLevel() instanceof Level level && !level.isClientSide) {
-            MultiblockSpatialIndex.onChunkStateChanged(level, event.getChunk().getPos());
+            MultiblockSpatialIndex.onChunkUnloaded(level, event.getChunk().getPos());
         }
     }
 
