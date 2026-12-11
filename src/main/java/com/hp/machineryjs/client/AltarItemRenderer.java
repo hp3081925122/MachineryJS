@@ -49,14 +49,16 @@ public final class AltarItemRenderer {
         float spinDeg = display.rotate() ? (float) ((tick * 2.5D + phase * 20.0D) % 360.0D) : 0.0F;
 
         poseStack.pushPose();
-        poseStack.translate(display.offsetX(), display.offsetY() + bobY, display.offsetZ());
+        // 使用 FIXED 展示上下文保持 2D 物品与 3D 方块尺寸比例饱满，同时按缩放量抬升中心避免贴近或穿入基座顶面
+        double visualCenterLift = 0.22D * display.scale();
+        poseStack.translate(display.offsetX(), display.offsetY() + visualCenterLift + bobY, display.offsetZ());
         if (display.rotate()) {
             poseStack.mulPose(Axis.YP.rotationDegrees(spinDeg));
         }
         poseStack.scale(display.scale(), display.scale(), display.scale());
         Minecraft.getInstance().getItemRenderer().renderStatic(
                 stack,
-                ItemDisplayContext.GROUND,
+                ItemDisplayContext.FIXED,
                 light,
                 OverlayTexture.NO_OVERLAY,
                 poseStack,
@@ -149,13 +151,15 @@ public final class AltarItemRenderer {
 
         @Override
         public AABB getRenderBoundingBox(ControllerBlockEntity be) {
-            if (geoDelegate != null) {
-                return geoDelegate.getRenderBoundingBox(be);
-            }
+            AABB box = geoDelegate != null
+                    ? geoDelegate.getRenderBoundingBox(be)
+                    : BlockEntityRenderer.super.getRenderBoundingBox(be);
             if (be.getSpec().itemDisplay().enabled()) {
-                return new AABB(be.getBlockPos()).expandTowards(0.0D, 1.5D, 0.0D);
+                // 安装 GeckoLib 时若控制器同时或单独启用了悬浮物品展示，合并上方包围盒防止视角边缘裁剪
+                AABB itemBox = new AABB(be.getBlockPos()).expandTowards(0.0D, 1.8D, 0.0D);
+                return box.minmax(itemBox);
             }
-            return BlockEntityRenderer.super.getRenderBoundingBox(be);
+            return box;
         }
 
         @Override
