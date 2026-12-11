@@ -4,7 +4,7 @@
 
 ## 核心特性
 
-- **完全由 KubeJS 自注册控制器与仓室**：内置 `machineryjs:controller` 与 6 类可跨机器复用的仓室构建器（物品输入/输出总线、流体输入/输出仓、FE 能量输入/输出仓）。
+- **完全由 KubeJS 自注册控制器与仓室**：内置 `machineryjs:controller` 与 6 类可跨机器复用的仓室构建器（物品输入/输出总线、流体输入/输出仓、FE 能量输入/输出仓）；物品仓与控制器均支持 `.worldInteraction()` / `.displayItem()` 以及 `.pedestal()` / `.altar()` 一键预设，无需弹出 UI 即可右键直接放入/取出并 3D 悬浮展示物品（适合祭坛/仪式类多方块）。
 - **热重载蓝图、可变层数与弹性仓室**：`MachineryEvents.multiblock` 支持按层切片字符串模板、4 向水平自动旋转、标签/属性/仓室角色约束、`.repeatableLayer(layerIndex, min, max)` 纵向可变叠层、`.onEnergyLoss('pause' | 'decay' | 'reset')` 缺电策略、`.workingSound(...)` 工作音效简写与 `/reload` 热重载。
 - **性能与跨区块安全**：按维度与区块分桶的事件驱动空间索引（不每 tick 扫 3D 矩阵）；跨未加载区块时自动切入 `SUSPENDED` 冻结保留进度，绝不误拆、绝不强加载区块。
 - **多方块加工配方与生命周期钩子**：`event.recipes.machineryjs.process(machineId)` 支持多物品/流体输入输出、催化剂、概率输出（含 `'item @ 35%'` 简写）、持续/一次性耗能与发电、`.data({...})` 配方自定义元数据（钩子通过 `ctx.recipeData` 读取）、`.jeiInfo(...)` JEI/EMI 条件说明、`.requireControllerSlot(slotIndex, 'item_or_tag')` 控制器槽位过滤与催化剂展示，以及完整生命周期钩子。

@@ -191,6 +191,19 @@ public class ControllerBlock extends BasicKubeBlock implements EntityBlock {
                 return ItemInteractionResult.CONSUME;
             }
         }
+        // 开启祭坛世界交互时：普通右键手持物品直接放入控制器槽位
+        if (!player.isSecondaryUseActive()
+                && controllerSpec.worldInteraction()
+                && controllerSpec.controllerSlots() > 0
+                && !stack.isEmpty()) {
+            if (level.isClientSide) {
+                return ItemInteractionResult.SUCCESS;
+            }
+            if (level.getBlockEntity(pos) instanceof ControllerBlockEntity controller) {
+                controller.tryWorldInsert(player, hand, stack);
+                return ItemInteractionResult.CONSUME;
+            }
+        }
         return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
     }
 
@@ -206,6 +219,12 @@ public class ControllerBlock extends BasicKubeBlock implements EntityBlock {
         if (player.isShiftKeyDown()) {
             controller.forceValidateNow();
             MachineryNetwork.sendToggleHologram(serverPlayer, pos, controller.getMachineId(), getFacing(state));
+            return InteractionResult.CONSUME;
+        }
+        // 开启祭坛世界交互时：空手右键优先取出中心物品；槽位为空则正常打开控制器界面查看状态/辅助搭建
+        if (controllerSpec.worldInteraction()
+                && controllerSpec.controllerSlots() > 0
+                && controller.tryWorldExtract(player, InteractionHand.MAIN_HAND)) {
             return InteractionResult.CONSUME;
         }
         // 普通右键：打开控制器菜单并推送最新状态快照

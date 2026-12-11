@@ -32,6 +32,8 @@ declare interface MachineryMachineContext {
   getRecipeData(key: string): any;
   countMatched(symbol: string, blockOrTag: string): number;
   getControllerSlot(index: number): any;
+  setControllerSlot(index: number, stack: any): void;
+  spawnItem(stack: any, relX: number, relY: number, relZ: number): void;
   getPorts(role: MachineryPortRole): any[];
   spawnParticle(particleId: string, relX: number, relY: number, relZ: number, count: number): void;
   spawnParticle(particleId: string, relX: number, relY: number, relZ: number, count: number, dx: number, dy: number, dz: number, speed: number): void;

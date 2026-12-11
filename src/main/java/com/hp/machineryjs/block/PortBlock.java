@@ -39,6 +39,23 @@ public class PortBlock extends BasicKubeBlock implements EntityBlock {
 
     @Override
     public ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+        // 物品仓开启祭坛/基座世界交互时：普通右键直接放物（输入仓）或取走成品（输出仓），不弹出工业界面
+        if (portSpec.role().getCategory() == PortRole.Category.ITEM
+                && portSpec.worldInteraction()
+                && !player.isSecondaryUseActive()
+                && !stack.isEmpty()) {
+            if (level.isClientSide) {
+                return ItemInteractionResult.SUCCESS;
+            }
+            if (level.getBlockEntity(pos) instanceof ItemPortBlockEntity itemPort) {
+                if (portSpec.role() == PortRole.ITEM_INPUT) {
+                    itemPort.tryWorldInsert(player, hand, stack);
+                } else {
+                    itemPort.tryWorldExtract(player, hand);
+                }
+                return ItemInteractionResult.CONSUME;
+            }
+        }
         // 流体仓支持手持流体容器（铁桶/流体储罐）快捷灌入或抽取
         if (portSpec.role().getCategory() == PortRole.Category.FLUID && !stack.isEmpty()) {
             if (!level.isClientSide && FluidUtil.interactWithFluidHandler(player, hand, level, pos, hit.getDirection())) {
@@ -53,6 +70,17 @@ public class PortBlock extends BasicKubeBlock implements EntityBlock {
 
     @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+        if (portSpec.role().getCategory() == PortRole.Category.ITEM
+                && portSpec.worldInteraction()
+                && !player.isShiftKeyDown()) {
+            if (level.isClientSide) {
+                return InteractionResult.SUCCESS;
+            }
+            if (level.getBlockEntity(pos) instanceof ItemPortBlockEntity itemPort) {
+                itemPort.tryWorldExtract(player, InteractionHand.MAIN_HAND);
+                return InteractionResult.CONSUME;
+            }
+        }
         if (level.isClientSide) {
             return InteractionResult.SUCCESS;
         }

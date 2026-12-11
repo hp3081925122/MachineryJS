@@ -4,7 +4,6 @@ import com.hp.machineryjs.MachineryJS;
 import com.hp.machineryjs.MachineryRegistries;
 import com.hp.machineryjs.blueprint.ClientMultiblockSnapshot;
 import com.hp.machineryjs.blueprint.MultiblockRegistry;
-import com.hp.machineryjs.compat.geckolib.GeckoLibCompat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.neoforged.api.distmarker.Dist;
@@ -35,8 +34,10 @@ public final class MachineryClient {
 
         @SubscribeEvent
         public static void onRegisterRenderers(EntityRenderersEvent.RegisterRenderers event) {
-            // 仅在安装了可选软依赖 GeckoLib 时注册控制器整体模型渲染器
-            GeckoLibCompat.registerClientRenderers(event);
+            // 统一注册控制器渲染器（兼顾祭坛悬浮物品与可选 GeckoLib 整体模型）以及基座悬浮物品渲染器
+            event.registerBlockEntityRenderer(MachineryRegistries.CONTROLLER_BE.get(), AltarItemRenderer.UnifiedControllerRenderer::new);
+            event.registerBlockEntityRenderer(MachineryRegistries.ITEM_INPUT_PORT_BE.get(), AltarItemRenderer.PortItemRenderer::new);
+            event.registerBlockEntityRenderer(MachineryRegistries.ITEM_OUTPUT_PORT_BE.get(), AltarItemRenderer.PortItemRenderer::new);
         }
 
         @SubscribeEvent

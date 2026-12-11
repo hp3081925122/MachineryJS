@@ -7,12 +7,20 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.Containers;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.items.IItemHandler;
@@ -31,9 +39,18 @@ public class ItemPortBlockEntity extends PortBlockEntity {
         super(resolveType(state), pos, state);
         this.inventory = new ItemStackHandler(spec.itemSlots()) {
             @Override
+            public int getSlotLimit(int slot) {
+                return spec.slotLimit();
+            }
+
+            @Override
             protected void onContentsChanged(int slot) {
                 setChanged();
                 notifyControllersContentChanged();
+                if (spec.itemDisplay().enabled() && level != null && !level.isClientSide) {
+                    BlockState self = getBlockState();
+                    level.sendBlockUpdated(worldPosition, self, self, Block.UPDATE_CLIENTS);
+                }
             }
         };
         this.externalHandler = new ExternalItemHandler(inventory, spec.role() == PortRole.ITEM_INPUT);
@@ -52,6 +69,68 @@ public class ItemPortBlockEntity extends PortBlockEntity {
 
     public IItemHandler getExternalHandler() {
         return externalHandler;
+    }
+
+    /**
+     * 获取用于在方块上方 3D 悬浮展示的首个非空物品。
+     */
+    public ItemStack getDisplayStack() {
+        for (int i = 0; i < inventory.getSlots(); i++) {
+            ItemStack s = inventory.getStackInSlot(i);
+            if (!s.isEmpty()) {
+                return s;
+            }
+        }
+        return ItemStack.EMPTY;
+    }
+
+    /**
+     * 世界内右键直接放入物品（仅用于开启 worldInteraction 的物品输入仓/祭坛基座）。
+     */
+    public boolean tryWorldInsert(Player player, InteractionHand hand, ItemStack held) {
+        if (held.isEmpty() || spec.role() != PortRole.ITEM_INPUT) {
+            return false;
+        }
+        ItemStack toInsert = spec.slotLimit() == 1 ? held.copyWithCount(1) : held.copy();
+        ItemStack remainder = ItemHandlerHelper.insertItemStacked(inventory, toInsert, false);
+        int inserted = toInsert.getCount() - remainder.getCount();
+        if (inserted <= 0) {
+            return false;
+        }
+        if (!player.getAbilities().instabuild) {
+            held.shrink(inserted);
+            player.setItemInHand(hand, held.isEmpty() ? ItemStack.EMPTY : held);
+        }
+        if (level != null) {
+            level.playSound(null, worldPosition, SoundEvents.ITEM_FRAME_ADD_ITEM, SoundSource.BLOCKS, 0.75F, 1.0F);
+        }
+        return true;
+    }
+
+    /**
+     * 世界内右键直接取出物品（后进先出，适用于输入基座与输出基座）。
+     */
+    public boolean tryWorldExtract(Player player, InteractionHand hand) {
+        for (int i = inventory.getSlots() - 1; i >= 0; i--) {
+            ItemStack existing = inventory.getStackInSlot(i);
+            if (existing.isEmpty()) {
+                continue;
+            }
+            ItemStack extracted = inventory.extractItem(i, existing.getCount(), false);
+            if (extracted.isEmpty()) {
+                continue;
+            }
+            if (player.getItemInHand(hand).isEmpty()) {
+                player.setItemInHand(hand, extracted);
+            } else {
+                ItemHandlerHelper.giveItemToPlayer(player, extracted);
+            }
+            if (level != null) {
+                level.playSound(null, worldPosition, SoundEvents.ITEM_FRAME_REMOVE_ITEM, SoundSource.BLOCKS, 0.75F, 1.0F);
+            }
+            return true;
+        }
+        return false;
     }
 
     @Override
@@ -146,6 +225,36 @@ public class ItemPortBlockEntity extends PortBlockEntity {
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         if (tag.contains("Items")) {
+            inventory.deserializeNBT(registries, tag.getCompound("Items"));
+        }
+    }
+
+    @Override
+    public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+        CompoundTag tag = super.getUpdateTag(registries);
+        if (spec.itemDisplay().enabled()) {
+            tag.put("Items", inventory.serializeNBT(registries));
+        }
+        return tag;
+    }
+
+    @Override
+    public void handleUpdateTag(CompoundTag tag, HolderLookup.Provider registries) {
+        if (tag.contains("Items")) {
+            inventory.deserializeNBT(registries, tag.getCompound("Items"));
+        }
+    }
+
+    @Nullable
+    @Override
+    public Packet<ClientGamePacketListener> getUpdatePacket() {
+        return spec.itemDisplay().enabled() ? ClientboundBlockEntityDataPacket.create(this) : null;
+    }
+
+    @Override
+    public void onDataPacket(Connection net, ClientboundBlockEntityDataPacket pkt, HolderLookup.Provider registries) {
+        CompoundTag tag = pkt.getTag();
+        if (tag != null && tag.contains("Items")) {
             inventory.deserializeNBT(registries, tag.getCompound("Items"));
         }
     }

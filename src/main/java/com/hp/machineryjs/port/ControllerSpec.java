@@ -6,9 +6,18 @@ package com.hp.machineryjs.port;
 public record ControllerSpec(
         boolean workingBlockState,
         int controllerSlots,
-        boolean horizontalFacing
+        boolean horizontalFacing,
+        int slotLimit,
+        boolean worldInteraction,
+        ItemDisplaySpec itemDisplay
 ) {
     public ControllerSpec {
         controllerSlots = Math.max(0, Math.min(27, controllerSlots));
+        slotLimit = Math.max(1, Math.min(64, slotLimit));
+        itemDisplay = itemDisplay == null ? ItemDisplaySpec.NONE : itemDisplay;
+    }
+
+    public ControllerSpec(boolean workingBlockState, int controllerSlots, boolean horizontalFacing) {
+        this(workingBlockState, controllerSlots, horizontalFacing, 64, false, ItemDisplaySpec.NONE);
     }
 }

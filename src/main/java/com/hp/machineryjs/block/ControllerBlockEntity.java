@@ -36,8 +36,10 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.Containers;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -48,6 +50,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.neoforged.neoforge.items.ItemHandlerHelper;
 import net.neoforged.neoforge.items.ItemStackHandler;
 import org.jetbrains.annotations.Nullable;
 
@@ -102,6 +105,7 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
     private boolean clientFormed = false;
     private boolean clientWorking = false;
     private int clientRepeatCount = 1;
+    private ItemStack clientDisplayItem = ItemStack.EMPTY;
     private transient @Nullable Object clientGeoAdapter;
     private boolean lastSyncedFormed = false;
     private boolean lastSyncedWorking = false;
@@ -130,9 +134,18 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
                 : new ControllerSpec(false, 0, true);
         this.controllerInventory = new ItemStackHandler(Math.max(0, spec.controllerSlots())) {
             @Override
+            public int getSlotLimit(int slot) {
+                return spec.slotLimit();
+            }
+
+            @Override
             protected void onContentsChanged(int slot) {
                 setChanged();
                 recipeDirty = true;
+                if (spec.itemDisplay().enabled() && level != null && !level.isClientSide) {
+                    BlockState self = getBlockState();
+                    level.sendBlockUpdated(worldPosition, self, self, Block.UPDATE_CLIENTS);
+                }
             }
         };
         for (PortRole role : PortRole.values()) {
@@ -153,6 +166,66 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
             return ItemStack.EMPTY;
         }
         return controllerInventory.getStackInSlot(index);
+    }
+
+    public void setControllerSlotStack(int index, ItemStack stack) {
+        if (index < 0 || index >= controllerInventory.getSlots()) {
+            return;
+        }
+        controllerInventory.setStackInSlot(index, stack == null ? ItemStack.EMPTY : stack.copy());
+    }
+
+    public ItemStack getClientDisplayItem() {
+        return clientDisplayItem;
+    }
+
+    /**
+     * 世界内右键直接向祭坛控制器槽位放入物品。
+     */
+    public boolean tryWorldInsert(Player player, InteractionHand hand, ItemStack held) {
+        if (held.isEmpty() || controllerInventory.getSlots() <= 0) {
+            return false;
+        }
+        ItemStack toInsert = spec.slotLimit() == 1 ? held.copyWithCount(1) : held.copy();
+        ItemStack remainder = ItemHandlerHelper.insertItemStacked(controllerInventory, toInsert, false);
+        int inserted = toInsert.getCount() - remainder.getCount();
+        if (inserted <= 0) {
+            return false;
+        }
+        if (!player.getAbilities().instabuild) {
+            held.shrink(inserted);
+            player.setItemInHand(hand, held.isEmpty() ? ItemStack.EMPTY : held);
+        }
+        if (level != null) {
+            level.playSound(null, worldPosition, SoundEvents.ITEM_FRAME_ADD_ITEM, SoundSource.BLOCKS, 0.75F, 1.0F);
+        }
+        return true;
+    }
+
+    /**
+     * 世界内空手右键从祭坛控制器槽位取出物品（后进先出）。
+     */
+    public boolean tryWorldExtract(Player player, InteractionHand hand) {
+        for (int i = controllerInventory.getSlots() - 1; i >= 0; i--) {
+            ItemStack existing = controllerInventory.getStackInSlot(i);
+            if (existing.isEmpty()) {
+                continue;
+            }
+            ItemStack extracted = controllerInventory.extractItem(i, existing.getCount(), false);
+            if (extracted.isEmpty()) {
+                continue;
+            }
+            if (player.getItemInHand(hand).isEmpty()) {
+                player.setItemInHand(hand, extracted);
+            } else {
+                ItemHandlerHelper.giveItemToPlayer(player, extracted);
+            }
+            if (level != null) {
+                level.playSound(null, worldPosition, SoundEvents.ITEM_FRAME_REMOVE_ITEM, SoundSource.BLOCKS, 0.75F, 1.0F);
+            }
+            return true;
+        }
+        return false;
     }
 
     public ResourceLocation getControllerBlockId() {
@@ -1081,12 +1154,18 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
         tag.putBoolean("ClientFormed", status == ValidationResult.Status.FORMED || status == ValidationResult.Status.SUSPENDED);
         tag.putBoolean("ClientWorking", working);
         tag.putInt("ClientRepeat", repeatCount);
+        if (spec.itemDisplay().enabled()) {
+            ItemStack display = getFirstNonEmptyControllerItem();
+            if (!display.isEmpty()) {
+                tag.put("DisplayItem", display.saveOptional(registries));
+            }
+        }
         return tag;
     }
 
     @Override
     public void handleUpdateTag(CompoundTag tag, HolderLookup.Provider registries) {
-        applyClientRenderTag(tag);
+        applyClientRenderTag(tag, registries);
     }
 
     @Nullable
@@ -1099,14 +1178,31 @@ public class ControllerBlockEntity extends BlockEntity implements MenuProvider {
     public void onDataPacket(Connection net, ClientboundBlockEntityDataPacket pkt, HolderLookup.Provider registries) {
         CompoundTag tag = pkt.getTag();
         if (tag != null) {
-            applyClientRenderTag(tag);
+            applyClientRenderTag(tag, registries);
         }
     }
 
-    private void applyClientRenderTag(CompoundTag tag) {
+    private void applyClientRenderTag(CompoundTag tag, HolderLookup.Provider registries) {
         this.clientFormed = tag.getBoolean("ClientFormed");
         this.clientWorking = tag.getBoolean("ClientWorking");
         this.clientRepeatCount = Math.max(1, tag.getInt("ClientRepeat"));
+        if (spec.itemDisplay().enabled()) {
+            this.clientDisplayItem = tag.contains("DisplayItem")
+                    ? ItemStack.parseOptional(registries, tag.getCompound("DisplayItem"))
+                    : ItemStack.EMPTY;
+        } else {
+            this.clientDisplayItem = ItemStack.EMPTY;
+        }
+    }
+
+    private ItemStack getFirstNonEmptyControllerItem() {
+        for (int i = 0; i < controllerInventory.getSlots(); i++) {
+            ItemStack s = controllerInventory.getStackInSlot(i);
+            if (!s.isEmpty()) {
+                return s;
+            }
+        }
+        return ItemStack.EMPTY;
     }
 
     private static CompoundTag serializeMachineData(Map<String, Object> map) {

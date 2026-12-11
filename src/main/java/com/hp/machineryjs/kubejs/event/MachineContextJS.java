@@ -15,6 +15,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -169,10 +170,39 @@ public final class MachineContextJS {
     }
 
     /**
-     * 读取控制器自带物品槽位中的物品（如升级芯片槽）。
+     * 读取控制器自带物品槽位中的物品（如升级芯片或中央祭坛核心物品）。
      */
     public ItemStack getControllerSlot(int index) {
         return controller.getControllerSlotStack(index);
+    }
+
+    /**
+     * 修改或替换控制器自带物品槽位中的物品（常用于祭坛仪式完成时直接转化中心物品）。
+     */
+    public void setControllerSlot(int index, @Nullable ItemStack stack) {
+        controller.setControllerSlotStack(index, stack == null ? ItemStack.EMPTY : stack);
+    }
+
+    /**
+     * 以控制器局部相对坐标（自动随朝向旋转）在世界中生成一个静止悬浮掉落物（适用于仪式产物弹出）。
+     */
+    public void spawnItem(@Nullable ItemStack stack, double relX, double relY, double relZ) {
+        if (stack == null || stack.isEmpty() || !(controller.getLevel() instanceof ServerLevel serverLevel)) {
+            return;
+        }
+        BlockPos offset = PatternCell.toWorldOffset(
+                (int) Math.round(relX),
+                (int) Math.round(relY),
+                (int) Math.round(relZ),
+                controller.getFacing()
+        );
+        double wx = controller.getBlockPos().getX() + 0.5 + offset.getX();
+        double wy = controller.getBlockPos().getY() + 0.5 + offset.getY();
+        double wz = controller.getBlockPos().getZ() + 0.5 + offset.getZ();
+        ItemEntity entity = new ItemEntity(serverLevel, wx, wy, wz, stack.copy());
+        entity.setDeltaMovement(0.0, 0.08, 0.0);
+        entity.setDefaultPickUpDelay();
+        serverLevel.addFreshEntity(entity);
     }
 
     /**
