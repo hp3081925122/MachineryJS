@@ -1,6 +1,9 @@
 # MachineryJS
 
-面向 **Minecraft 1.21.1 (NeoForge)** 与 **KubeJS 7** 的现代多方块机器框架（MIT 协议）。
+面向 **Minecraft 1.21.1 (NeoForge)** 与 **KubeJS 7** 的现代多方块机器与祭坛框架（MIT 协议）。
+
+- **CurseForge**：https://www.curseforge.com/minecraft/mc-mods/machineryjs （Project ID：`1866705`）
+- **GitHub**：https://github.com/hp3081925122/MachineryJS
 
 ## 核心特性
 
