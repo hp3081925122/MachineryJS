@@ -1,0 +1,73 @@
+{
+  "block.machineryjs.formed_proxy": "多方块结构",
+  "machineryjs.port.role.item_input": "物品输入总线",
+  "machineryjs.port.role.item_output": "物品输出总线",
+  "machineryjs.port.role.fluid_input": "流体输入仓",
+  "machineryjs.port.role.fluid_output": "流体输出仓",
+  "machineryjs.port.role.energy_input": "能量输入仓",
+  "machineryjs.port.role.energy_output": "能量输出仓",
+  "machineryjs.port.auto_on": "自动: 开",
+  "machineryjs.port.auto_off": "自动: 关",
+
+  "machineryjs.matcher.air": "空气",
+  "machineryjs.matcher.any": "任意方块",
+  "machineryjs.matcher.unknown": "指定方块",
+  "machineryjs.matcher.or_more": "%s 等 %s 种",
+  "machineryjs.matcher.or_port": "%s 或仓室",
+
+  "machineryjs.error.missing_block": "(%s,%s,%s) 缺少 %s",
+  "machineryjs.error.wrong_block": "(%s,%s,%s) 应为 %s，当前 %s",
+  "machineryjs.error.port_too_few": "仓室不足: %s（当前 %s）",
+  "machineryjs.error.port_too_many": "仓室过多: %s（当前 %s）",
+  "machineryjs.error.port_occupied": "(%s,%s,%s) %s 已被其他多方块占用",
+  "machineryjs.error.chunk_unloaded": "结构跨区块未加载，已挂起",
+
+  "machineryjs.status.formed": "结构已成型",
+  "machineryjs.status.unformed": "结构未成型",
+  "machineryjs.status.suspended": "跨区块挂起中",
+  "machineryjs.status.idle": "空闲等待配方",
+  "machineryjs.status.working": "运行中 %s%%",
+  "machineryjs.status.working_parallel": "运行中 %s%% (×%s)",
+  "machineryjs.status.working_short": "运行中",
+  "machineryjs.status.redstone_disabled": "已由红石信号暂停",
+  "machineryjs.status.no_energy": "能量不足",
+  "machineryjs.status.energy_full": "能量输出仓已满",
+  "machineryjs.status.output_full": "输出仓已满",
+  "machineryjs.status.missing_controller_slot": "控制器槽位 #%s 缺少所需物品",
+
+  "machineryjs.redstone.mode.0": "红石模式: 忽略",
+  "machineryjs.redstone.mode.1": "红石模式: 高电平启用",
+  "machineryjs.redstone.mode.2": "红石模式: 低电平启用",
+
+  "machineryjs.hologram.show": "开启结构投影",
+  "machineryjs.hologram.hide": "关闭结构投影",
+  "machineryjs.hologram.layer_all": "全部图层",
+  "machineryjs.hologram.layer_single": "第 %s / %s 层",
+
+  "machineryjs.tooltip.fluid_empty": "空",
+  "machineryjs.tooltip.progress": "进度: %s%% (%s / %s tick)",
+  "machineryjs.tooltip.catalyst": "不消耗",
+  "machineryjs.tooltip.chance": "概率: %s%%",
+  "machineryjs.tooltip.controller_slot": "控制器槽位 #%s（不消耗）",
+
+  "machineryjs.structure.repeatable": "可叠层: %s~%s",
+
+  "machineryjs.assist.button_tooltip": "从背包辅助搭建",
+  "machineryjs.assist.formed": "辅助搭建完成（放置 %s 个方块），结构已成型！",
+  "machineryjs.assist.partial": "已放置 %s 个方块，还缺 %s 处（缺少：%s）",
+  "machineryjs.assist.placed": "已从背包辅助放置 %s 个方块",
+  "machineryjs.assist.already_formed": "多方块结构已成型",
+  "machineryjs.assist.missing": "背包缺少 %s（共缺 %s 处）",
+  "machineryjs.assist.obstructed": "结构区域内存在 %s 处阻挡方块，请先清理",
+
+  "machineryjs.cmd.list_header": "已加载 %s 个多方块机器定义:",
+  "machineryjs.cmd.no_controller": "请将准星对准多方块控制器方块",
+  "machineryjs.cmd.no_definition": "该控制器尚未绑定任何多方块定义",
+  "machineryjs.cmd.check_result": "机器 %s 当前状态: %s",
+  "machineryjs.cmd.built": "已放置 %s 个方块，当前状态: %s",
+
+  "jei.category.machineryjs.multiblock_structure": "多方块结构",
+  "jei.category.machineryjs.process": "多方块加工",
+  "emi.category.machineryjs.multiblock_structure": "多方块结构",
+  "emi.category.machineryjs.process": "多方块加工"
+}

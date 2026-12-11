@@ -1,0 +1,198 @@
+// 当前文件配置 Minecraft 1.20.1 ForgeGradle 6 与 KubeJS 6 / HPSlib / 可选 JEI & EMI & GeckoLib 依赖。
+plugins {
+    id 'eclipse'
+    id 'idea'
+    id 'maven-publish'
+    id 'net.minecraftforge.gradle' version '[6.0,6.2)'
+}
+
+repositories {
+    mavenLocal()
+    maven {
+        name = 'LatvianModder'
+        url = 'https://maven.latvian.dev/releases'
+        content {
+            includeGroup 'dev.latvian.mods'
+            includeGroup 'dev.latvian.apps'
+        }
+    }
+    maven {
+        name = 'Architectury'
+        url = 'https://maven.architectury.dev/'
+        content {
+            includeGroup 'dev.architectury'
+        }
+    }
+    maven {
+        name = 'JEI'
+        url = 'https://maven.blamejared.com'
+    }
+    maven {
+        name = 'TerraformersMC'
+        url = 'https://maven.terraformersmc.com/releases'
+    }
+    maven {
+        name = 'GeckoLib'
+        url = 'https://dl.cloudsmith.io/public/geckolib3/geckolib/maven/'
+    }
+    maven {
+        url = 'https://www.cursemaven.com'
+        content {
+            includeGroup 'curse.maven'
+        }
+    }
+}
+
+version = project.mod_version
+group = project.mod_group_id
+
+base {
+    archivesName = "${project.mod_id}-${project.minecraft_version}-forge"
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+minecraft {
+    mappings channel: project.mapping_channel, version: project.mapping_version
+    copyIdeResources = true
+
+    runs {
+        configureEach {
+            workingDirectory project.file('run')
+            property 'forge.logging.markers', 'REGISTRIES'
+            property 'forge.logging.console.level', 'debug'
+            // 让 KubeJS / Architectury / EMI / Jade 等依赖模组的 SRG Mixin refmap 在官方映射开发环境中自动重映射
+            property 'mixin.env.remapRefMap', 'true'
+            property 'mixin.env.refMapRemappingFile', "${projectDir}/build/createSrgToMcp/output.srg"
+
+            mods {
+                "${project.mod_id}" {
+                    source sourceSets.main
+                }
+            }
+        }
+
+        client {
+            property 'forge.enabledGameTestNamespaces', project.mod_id
+            if (project.hasProperty('selfmcpHidden')) {
+                property 'selfmcp.window', 'hidden'
+            }
+        }
+
+        server {
+            property 'forge.enabledGameTestNamespaces', project.mod_id
+            args '--nogui'
+        }
+
+        gameTestServer {
+            property 'forge.enabledGameTestNamespaces', project.mod_id
+        }
+
+        data {
+            workingDirectory project.file('run-data')
+            args '--mod', project.mod_id, '--all', '--output', file('src/generated/resources/'), '--existing', file('src/main/resources/')
+        }
+    }
+}
+
+sourceSets.main.resources { srcDir 'src/generated/resources' }
+
+configurations {
+    localRuntime
+    runtimeClasspath.extendsFrom localRuntime
+}
+
+dependencies {
+    minecraft "net.minecraftforge:forge:${project.minecraft_version}-${project.forge_version}"
+
+    // KubeJS 6、Rhino 与 Architectury 前置链
+    implementation fg.deobf("dev.architectury:architectury-forge:${project.architectury_version}")
+    implementation(fg.deobf("dev.latvian.mods:rhino-forge:${project.rhino_version}")) {
+        transitive = false
+    }
+    implementation(fg.deobf("dev.latvian.mods:kubejs-forge:${project.kubejs_version}")) {
+        transitive = false
+    }
+
+    // 复用 HPSlib 的九宫格面板、中英混排换行、光影兼容 3D 绘制管线与 JEI/EMI 热同步
+    implementation "org.hp.hpslib:hpslib:${project.hpslib_version}"
+
+    // JEI、EMI 与 GeckoLib 均为可选软依赖，仅编译期与本地按需运行期注入，绝不写入 mods.toml
+    compileOnly fg.deobf("mezz.jei:jei-${project.minecraft_version}-common-api:${project.jei_version}")
+    compileOnly fg.deobf("mezz.jei:jei-${project.minecraft_version}-forge-api:${project.jei_version}")
+    compileOnly fg.deobf("dev.emi:emi-forge:${project.emi_version}:api")
+    compileOnly fg.deobf("dev.emi:emi-forge:${project.emi_version}")
+    compileOnly fg.deobf("software.bernie.geckolib:geckolib-forge-${project.minecraft_version}:${project.geckolib_version}")
+
+    if (project.hasProperty('testEmi')) {
+        localRuntime fg.deobf("dev.emi:emi-forge:${project.emi_version}")
+    } else {
+        localRuntime fg.deobf("mezz.jei:jei-${project.minecraft_version}-forge:${project.jei_version}")
+    }
+    if (project.hasProperty('testGeo')) {
+        localRuntime fg.deobf("software.bernie.geckolib:geckolib-forge-${project.minecraft_version}:${project.geckolib_version}")
+    }
+
+    // Just Enough Characters 为客户端专用模组，runServer 时自动排除以避免专用服务端加载失败
+    if (!gradle.startParameter.taskNames.any { it.toLowerCase().contains('server') }) {
+        localRuntime fg.deobf("curse.maven:just-enough-characters-250702:8771525")
+    }
+    localRuntime fg.deobf("curse.maven:jade-324717:8479276")
+}
+
+tasks.named('processResources', ProcessResources).configure {
+    def replaceProperties = [
+            minecraft_version       : project.minecraft_version,
+            minecraft_version_range : project.minecraft_version_range,
+            forge_version           : project.forge_version,
+            forge_version_range     : project.forge_version_range,
+            loader_version_range    : project.loader_version_range,
+            kubejs_version_range    : project.kubejs_version_range,
+            hpslib_version_range    : project.hpslib_version_range,
+            mod_id                  : project.mod_id,
+            mod_name                : project.mod_name,
+            mod_license             : project.mod_license,
+            mod_version             : project.mod_version,
+            mod_authors             : project.mod_authors,
+            mod_description         : project.mod_description
+    ]
+    inputs.properties replaceProperties
+    filteringCharset = 'UTF-8'
+
+    filesMatching(['META-INF/mods.toml', 'pack.mcmeta']) {
+        expand replaceProperties + [project: project]
+    }
+}
+
+tasks.named('jar', Jar).configure {
+    manifest {
+        attributes([
+                'Specification-Title'    : project.mod_id,
+                'Specification-Vendor'   : project.mod_authors,
+                'Specification-Version'  : '1',
+                'Implementation-Title'   : project.name,
+                'Implementation-Version' : project.jar.archiveVersion,
+                'Implementation-Vendor'  : project.mod_authors
+        ])
+    }
+    finalizedBy 'reobfJar'
+}
+
+publishing {
+    publications {
+        register('mavenJava', MavenPublication) {
+            artifact jar
+        }
+    }
+    repositories {
+        maven {
+            url "file://${project.projectDir}/mcmodsrepo"
+        }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    // 保留方法参数名称，让 ProbeJS 生成的类型提示显示清晰参数名
+    options.compilerArgs.add('-parameters')
+}
